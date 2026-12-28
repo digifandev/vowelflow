@@ -1,0 +1,9 @@
+[package]
+name = "hangtoll-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+hangtoll-core.workspace = true
+hound = "3"

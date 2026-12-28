@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Az ablakok csak eseményeket figyelnek és az app saját parancsait hívják",
+  "windows": ["settings", "pill"],
+  "permissions": ["core:event:default"]
+}
