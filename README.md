@@ -4,6 +4,11 @@
 
 <p align="center">Beszélsz, leírja. Ingyenes diktálás bármelyik programba, a saját gépeden.</p>
 
+<p align="center">
+  <a href="https://vowelflow.web.app"><b>Weboldal</b></a> ·
+  <a href="https://github.com/digifandev/vowelflow/releases/latest"><b>Letöltés Windowsra</b></a>
+</p>
+
 > **English:** Vowelflow is a free, open-source push-to-talk dictation app for Windows. It runs locally and
 > is tuned for Hungarian: it turns phonetically transcribed foreign words back into their correct
 > spelling. The interface and the documentation are in Hungarian.
