@@ -119,7 +119,7 @@ hibának számít.
 ## 6. Ismert platformkorlátok
 
 - **Wayland:** az alkalmazások általában nem regisztrálhatnak globális gyorsbillentyűt és nem
-  küldhetnek billentyűt más ablaknak. A gyorsbillentyűt a rendszerben a `hangtoll-desktop --toggle`
+  küldhetnek billentyűt más ablaknak. A gyorsbillentyűt a rendszerben a `vowelflow --toggle`
   parancsra kell kötni; ha a beillesztés nem megy, a „csak vágólap” mód marad.
 - **Windows, rendszergazdai ablak:** normál jogú program nem tud bele billentyűt küldeni.
 - **Vágólap:** a szöveg és a kép visszaállítható, más formátum (például másolt fájlok) nem.

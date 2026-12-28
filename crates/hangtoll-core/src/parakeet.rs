@@ -58,6 +58,21 @@ fn c_path(path: &Path) -> Result<CString> {
     CString::new(path.to_str().ok_or_else(|| stt("nem kezelhető elérési út"))?).map_err(stt)
 }
 
+/// A telepített program a Visual C++ futtatókönyvtárát maga mellett hozza. Ha ott van, előre
+/// betöltjük, mert a motor a saját mappájában és a rendszerben keresné.
+#[cfg(windows)]
+unsafe fn load_bundled_runtime() {
+    let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_owned)) else { return };
+    for name in ["vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "vcomp140.dll"] {
+        let path = dir.join(name);
+        if path.is_file() {
+            if let Ok(library) = open(&path) {
+                std::mem::forget(library);
+            }
+        }
+    }
+}
+
 unsafe fn open(path: &Path) -> std::result::Result<Library, libloading::Error> {
     #[cfg(windows)]
     {
@@ -74,6 +89,8 @@ impl Api {
         // SAFETY: a könyvtárak ellenőrzött SHA-256-os, rögzített verziójú kiadásból
         // származnak, a szignatúrák annak a fejléceit követik.
         unsafe {
+            #[cfg(windows)]
+            load_bundled_runtime();
             let ggml = open(&dir.join(LIBRARIES[0])).map_err(stt)?;
             let lib = open(&dir.join(LIBRARIES[1])).map_err(stt)?;
             let set_log = *lib

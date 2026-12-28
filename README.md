@@ -19,7 +19,7 @@ Lenyomod a gyorsbillentyűt, beszélsz, elengeded, és a szöveg megjelenik ott,
 
 ## Állapot
 
-Korai változat (0.1.0). **Telepítő még nincs**, a programot forrásból kell lefordítani.
+Korai változat (0.1.0). Windowsra van telepítő, Linuxra egyelőre forrásból kell lefordítani.
 
 | Rendszer | Állapot |
 |---|---|
@@ -27,7 +27,18 @@ Korai változat (0.1.0). **Telepítő még nincs**, a programot forrásból kell
 | Linux | a kódja megvan, de még nincs kipróbálva |
 | Android, iOS | tervben |
 
-## Telepítés forrásból
+## Telepítés Windowsra
+
+1. Töltsd le a `Vowelflow_0.1.0_x64-setup.exe` fájlt a
+   [legújabb kiadásból](https://github.com/digifandev/vowelflow/releases/latest).
+2. Indítsd el. Rendszergazdai jog nem kell hozzá.
+3. A program első indításakor töltsd le a beszédfelismerőt (365 MB).
+
+A telepítő nincs digitálisan aláírva, ezért a Windows figyelmeztetést mutathat. Csak akkor folytasd
+(**További információ → Futtatás mindenképpen**), ha a fájlt a fenti oldalról töltötted le. A
+SHA-256 ellenőrzőösszeg a kiadás leírásában van.
+
+## Fordítás forrásból
 
 Szükséges:
 
@@ -63,7 +74,8 @@ A futó program parancssorból is vezérelhető:
 | `--cancel` | eldobja a folyamatban lévő felvételt |
 | `--hidden` | ablak nélkül indul |
 
-Wayland alatt a `hangtoll-desktop --toggle` parancsot kösd a rendszer saját gyorsbillentyűjéhez.
+A program parancsa telepítés után `vowelflow`, fejlesztés közben `hangtoll-desktop`. Wayland alatt a
+`vowelflow --toggle` parancsot kösd a rendszer saját gyorsbillentyűjéhez.
 
 ## Pontosság
 
@@ -93,6 +105,8 @@ cargo run -p hangtoll-cli -- devices
 cargo run -p hangtoll-cli -- install modell
 cargo run -p hangtoll-cli -- file modell felvetel.wav
 ```
+
+Windowsos telepítő: `npm run installer` az `apps/desktop` mappában.
 
 A `file` parancs 16 kHz-es, mono WAV-fájlt vár. Új kiejtési szabályt a
 [`kiejtes.txt`](crates/hangtoll-core/data/kiejtes.txt) fájlba lehet felvenni. A felépítésről és a
