@@ -72,7 +72,7 @@ export function createWave(canvas: HTMLCanvasElement) {
     /** A beszéd RMS-e jellemzően 0,005–0,2; gyökös skálán jobban látszik. */
     setLevel(rms: number) {
       if (!active) return;
-      target = Math.min(1, 0.2 + Math.sqrt(rms) * 2.6);
+      target = Math.min(1, 0.28 + Math.sqrt(rms) * 2.4);
       if (calm) {
         power = target;
         draw();

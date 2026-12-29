@@ -13,18 +13,23 @@
 > is tuned for Hungarian: it turns phonetically transcribed foreign words back into their correct
 > spelling. The interface and the documentation are in Hungarian.
 
+<p align="center"><img src="docs/kepernyokep.webp" width="820" alt="A Vowelflow Diktálás oldala felvétel közben"></p>
+
 Lenyomod a gyorsbillentyűt, beszélsz, elengeded, és a szöveg megjelenik ott, ahol a kurzor áll.
 
 - **Helyben fut.** Egyszer letölti a beszédfelismerőt (365 MB), utána internet sem kell. Nincs fiók,
   előfizetés vagy telemetria.
 - **Ismeri a magyar kiejtést.** A „vatszeppon” szóból WhatsAppon lesz, a „jutyúbra” szóból YouTube-ra.
 - **Tanul a javításaidból.** Ha egyszer kijavítasz egy félrehallott nevet, legközelebb felismeri.
+- **Emlékszik.** Az előzményekben ékezetek nélkül is kereshetsz, csillaggal jelölhetsz, és fájlba is
+  mentheted őket. Csak a szöveg marad meg, csak a gépeden, és a mentés kikapcsolható.
+- **Sablonok és hangparancsok.** Az „aláírásom” szóból egész aláírás lesz, az „új sor” pedig sortörés.
 - **Megőrzi a vágólapot.** A korábban másolt szöveg vagy kép a beillesztés után is megmarad.
 - **Kis gépre készült.** Egy 4 GB memóriás, Intel N100-as gépen fejlesztjük.
 
 ## Állapot
 
-Korai változat (0.1.0). Windowsra van telepítő, Linuxra egyelőre forrásból kell lefordítani.
+Korai változat (0.2.0). Windowsra van telepítő, Linuxra egyelőre forrásból kell lefordítani.
 
 | Rendszer | Állapot |
 |---|---|
@@ -34,7 +39,7 @@ Korai változat (0.1.0). Windowsra van telepítő, Linuxra egyelőre forrásból
 
 ## Telepítés Windowsra
 
-1. Töltsd le a `Vowelflow_0.1.0_x64-setup.exe` fájlt a
+1. Töltsd le a `Vowelflow_0.2.0_x64-setup.exe` fájlt a
    [legújabb kiadásból](https://github.com/digifandev/vowelflow/releases/latest).
 2. Indítsd el. Rendszergazdai jog nem kell hozzá.
 3. A program első indításakor töltsd le a beszédfelismerőt (365 MB).
@@ -69,7 +74,20 @@ környezeti változót. Windowson rövid útvonalra klónozz, mert egyes eszköz
 3. Tartsd lenyomva a `Ctrl+Shift+Szóköz` billentyűket, beszélj, majd engedd el.
 
 A gyorsbillentyű átállítható, és ki-be kapcsolós módban is működik. Az ablak bezárása után a program a
-tálcán fut tovább. Ha félrehallott valamit, a **Legutóbbi szövegek → Javítás** gombbal taníthatod.
+tálcán fut tovább. Ha félrehallott valamit, a szöveg alatti ceruza gombbal kijavíthatod, és megjegyzi.
+
+| Oldal | Mire való |
+|---|---|
+| Diktálás | próbafelvétel, stílusváltás (levél, csevegés, kód), a legutóbbi szövegek |
+| Előzmények | keresés, megjelölés, javítás, mentés szövegként, Markdownként vagy CSV-ben |
+| Szótár | saját szavak, sablonok, hangparancsok |
+| Statisztika | leírt szavak naponta, becsült megspórolt idő |
+| Beállítások | gyorsbillentyűk, leállás csendnél, eldobás Esc-kel, mikrofonpróba, téma, hangjelzés, indulás a rendszerrel, megőrzési idő |
+
+Hangparancsok (alapból kikapcsolva, a Szótár oldalon kapcsolhatók be): új sor, új bekezdés, vessző,
+kérdőjel, felkiáltójel, kettőspont, pontosvessző, gondolatjel.
+
+Az ablakban a `Ctrl+1`–`Ctrl+5` az oldalak között vált, a `Ctrl+F` a keresőbe visz.
 
 A futó program parancssorból is vezérelhető:
 
@@ -111,6 +129,9 @@ cargo run -p hangtoll-cli -- install modell
 cargo run -p hangtoll-cli -- file modell felvetel.wav
 ```
 
+A felület böngészőben is fut, példaadatokkal: `npm run dev`, majd `http://localhost:5183`. A
+`?theme=light`, `?empty` és `?setup` paraméter más-más állapotot mutat.
+
 Windowsos telepítő: `npm run installer` az `apps/desktop` mappában.
 
 A `file` parancs 16 kHz-es, mono WAV-fájlt vár. Új kiejtési szabályt a
@@ -118,7 +139,8 @@ A `file` parancs 16 kHz-es, mono WAV-fájlt vár. Új kiejtési szabályt a
 döntésekről az [architektúra-leírás](docs/ARCHITECTURE.md) szól.
 
 A beállítások helye Windowson `%APPDATA%\org.hangtoll.desktop\settings.json`, Linuxon
-`~/.config/org.hangtoll.desktop/settings.json`.
+`~/.config/org.hangtoll.desktop/settings.json`. Ugyanitt van az előzmény (`history.jsonl`) és a
+statisztika (`stats.json`).
 
 ## Licenc
 
@@ -130,4 +152,5 @@ A program kódja [MIT](LICENSE) licencű. Más licencű részek:
   készült, szűrve és átalakítva.
 - **Beszédfelismerő modell** (külön töltődik le): NVIDIA
   [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), CC BY 4.0.
+- **Betűtípusok** (`apps/desktop/src/fonts`): Figtree és Gabarito, SIL Open Font License 1.1.
 - **Futtatókönyvtár** (külön töltődik le): [whisper.cpp](https://github.com/ggml-org/whisper.cpp), MIT.

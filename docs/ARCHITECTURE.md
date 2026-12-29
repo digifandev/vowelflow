@@ -18,6 +18,7 @@ hangtoll/
 │  │     ├─ model.rs        motor és modell letöltése, SHA-256 ellenőrzéssel
 │  │     ├─ format.rs       Formatter trait + szabályalapú formázó
 │  │     ├─ pipeline.rs     állapotgép, szálak, események, TextSink trait
+│  │     ├─ history.rs      előzmények (JSON-soronként) és órákra összesített statisztika
 │  │     └─ settings.rs     verziózott JSON, profil / eszköz szétválasztva
 │  ├─ hangtoll-cli/         a mag UI nélkül, hibakereséshez is            [kész]
 │  ├─ hangtoll-link/        2. fázis: párosítás és helyi hálózati protokoll
@@ -99,8 +100,11 @@ hibának számít.
 - **STT: Parakeet TDT v3 a whisper.cpp könyvtárával.** A hivatalos, előre fordított könyvtárat
   futásidőben töltjük be, ezért a fordításhoz nem kell CMake vagy LLVM. A verzió és az
   ellenőrzőösszeg rögzített, mert a `parakeet.rs` struktúrái az adott kiadáshoz igazodnak.
-- **Beállítás: JSON, előzmény: SQLite.** A beállítás kicsi, kézzel is javítható, és könnyű
-  átvinni; az előzményhez keresés és törlés kell. Az SQLite az előzményekkel együtt érkezik.
+- **Beállítás: JSON, előzmény: soronként egy JSON.** Legfeljebb 5000 rövid szövegnél a felület a
+  memóriában is azonnal keres, ezért az SQLite csak a fordítást és a telepítőt növelné. Új szövegnél a
+  fájl végére írunk, módosításnál ideiglenes fájlon át cseréljük.
+- **Statisztika külön fájlban, szöveg nélkül.** Óránkénti (UTC) összesítés, a helyi napokra a felület
+  bontja. Így az előzmények törlése nem nullázza.
 - **`profile` és `device` külön.** A `profile` (nyelv, formázás, szótár) szinkronizálható a
   telefonnal, a `device` (hotkey, mikrofon, beillesztési mód) sosem hagyja el a gépet.
 - **Felhő:** nincs a kódban. Ha bekerül, alapból tiltott, és külön engedélyt kér.
