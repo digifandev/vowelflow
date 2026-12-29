@@ -4,6 +4,7 @@
 pub mod audio;
 pub mod correct;
 pub mod format;
+pub mod history;
 #[cfg(feature = "parakeet")]
 pub mod model;
 #[cfg(feature = "parakeet")]
@@ -26,6 +27,8 @@ pub enum Error {
     Format(String),
     #[error("Beállításhiba: {0}")]
     Settings(String),
+    #[error("Az előzmények mentése nem sikerült: {0}")]
+    History(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

@@ -8,13 +8,15 @@ use crate::stt::{join, SttEngine, SttOptions, Word};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 /// Ennél rövidebb felvétel véletlen gombnyomás.
 const MIN_CLIP_MS: u64 = 300;
 /// Ez alatt a csúcsszint alatt némának tekintjük a mikrofont.
 const SILENCE_PEAK: f32 = 0.003;
+/// Ennél halkabb jelszint (RMS) biztosan nem beszéd.
+const SPEECH_LEVEL: f32 = 0.004;
 /// Ennyi tétlenség után engedjük el a modell memóriáját.
 const UNLOAD_AFTER: Duration = Duration::from_secs(120);
 
@@ -112,6 +114,7 @@ impl Dictator {
             recording: recording.clone(),
             jobs: job_tx,
             parts_sent: false,
+            quiet: Default::default(),
         };
         let worker = Worker { stt, formatter, sink, settings, emit: on_event, recording, draft: Draft::default(), corrector: Corrector::default() };
         std::thread::spawn(move || control.run(rx));
@@ -148,11 +151,31 @@ struct Control {
     jobs: Sender<Job>,
     /// Ment-e már rész átírásra a mostani felvételből.
     parts_sent: bool,
+    quiet: Arc<Mutex<Quiet>>,
+}
+
+/// Mióta tart a csend. A küszöb a beszélő saját hangerejéhez igazodik.
+#[derive(Default)]
+struct Quiet {
+    loudest: f32,
+    /// `None`, amíg még nem hallottunk beszédet: gondolkodási idő alatt nem állunk le.
+    last_speech: Option<Instant>,
+}
+
+impl Quiet {
+    fn hear(&mut self, level: f32) {
+        self.loudest = self.loudest.max(level);
+        if level > SPEECH_LEVEL && level > self.loudest * 0.15 {
+            self.last_speech = Some(Instant::now());
+        }
+    }
 }
 
 impl Control {
     fn run(mut self, rx: Receiver<Cmd>) {
         let mut active: Option<Box<dyn ActiveCapture>> = None;
+        // Nyomva tartott billentyűnél a felhasználó dönt, ott nincs automatikus leállás.
+        let mut hands_free = false;
         loop {
             let cmd = if active.is_some() {
                 rx.recv_timeout(Duration::from_millis(200))
@@ -160,7 +183,10 @@ impl Control {
                 rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
             };
             match (cmd, active.take()) {
-                (Ok(Cmd::Start | Cmd::Toggle), None) => active = self.begin(),
+                (Ok(cmd @ (Cmd::Start | Cmd::Toggle)), None) => {
+                    hands_free = matches!(cmd, Cmd::Toggle);
+                    active = self.begin();
+                }
                 (Ok(Cmd::Stop | Cmd::Toggle), Some(capture)) => self.finish(capture),
                 (Ok(Cmd::Cancel), Some(capture)) => {
                     drop(capture.finish());
@@ -168,7 +194,9 @@ impl Control {
                     let _ = self.jobs.send(Job::Discard);
                     phase(&self.emit, Phase::Idle, None);
                 }
-                (Err(RecvTimeoutError::Timeout), Some(c)) if c.ended() => self.finish(c),
+                (Err(RecvTimeoutError::Timeout), Some(c)) if c.ended() || (hands_free && self.fell_silent()) => {
+                    self.finish(c)
+                }
                 (Err(RecvTimeoutError::Disconnected), _) => return,
                 (_, unchanged) => {
                     if let Some(clip) = unchanged.as_ref().and_then(|c| c.take_segment()) {
@@ -183,10 +211,21 @@ impl Control {
         }
     }
 
+    fn fell_silent(&self) -> bool {
+        let secs = self.settings.read().unwrap().device.auto_stop_secs;
+        let last = self.quiet.lock().unwrap().last_speech;
+        secs > 0 && last.is_some_and(|t| t.elapsed() >= Duration::from_secs(secs as u64))
+    }
+
     fn begin(&mut self) -> Option<Box<dyn ActiveCapture>> {
         let device = self.settings.read().unwrap().device.input_device.clone();
         let emit = self.emit.clone();
-        let level: LevelFn = Arc::new(move |value| emit(Event::Level { value }));
+        *self.quiet.lock().unwrap() = Quiet::default();
+        let quiet = self.quiet.clone();
+        let level: LevelFn = Arc::new(move |value| {
+            quiet.lock().unwrap().hear(value);
+            emit(Event::Level { value })
+        });
         match self.source.start(device.as_deref(), level) {
             Ok(capture) => {
                 self.parts_sent = false;
@@ -459,6 +498,39 @@ mod tests {
         }
         fn take_segment(&self) -> Option<AudioClip> {
             (!self.0.replace(true)).then(|| AudioClip { samples: vec![8000; 16_000] })
+        }
+    }
+
+    /// Beszéd, majd csend a jelszinten; magától sosem ér véget.
+    struct TalkThenQuiet;
+    impl AudioSource for TalkThenQuiet {
+        fn start(&mut self, _: Option<&str>, level: LevelFn) -> Result<Box<dyn ActiveCapture>> {
+            level(0.1);
+            level(0.006); // zaj: a beszédhez képest csend
+            Ok(Box::new(FakeCapture(vec![8000; 16_000])))
+        }
+    }
+
+    #[test]
+    fn hands_free_recording_stops_after_silence_but_push_to_talk_does_not() {
+        for toggled in [true, false] {
+            let (ev_tx, ev) = channel();
+            let (out_tx, out) = channel();
+            let mut settings = Settings::default();
+            settings.device.auto_stop_secs = 1;
+            let d = Dictator::spawn(Parts {
+                source: Box::new(TalkThenQuiet),
+                stt: Box::new(MockStt),
+                formatter: Box::new(RuleFormatter),
+                sink: Box::new(Sink(out_tx, false)),
+                settings: Arc::new(RwLock::new(settings)),
+                on_event: Arc::new(move |e| {
+                    let _ = ev_tx.send(e);
+                }),
+            });
+            if toggled { d.toggle() } else { d.start() }
+            assert_eq!(phases(&ev, Recording), [Recording]);
+            assert_eq!(out.recv_timeout(Duration::from_secs(3)).is_ok(), toggled);
         }
     }
 

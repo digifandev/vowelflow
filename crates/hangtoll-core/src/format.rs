@@ -1,4 +1,4 @@
-use crate::settings::{DictionaryEntry, FormatMode, Profile};
+use crate::settings::{DictionaryEntry, FormatMode, Profile, Snippet};
 use crate::Result;
 
 /// Szöveg-utófeldolgozó. Az Ollama-alapú változat is ezt fogja megvalósítani.
@@ -22,6 +22,10 @@ impl Formatter for RuleFormatter {
         for entry in &profile.dictionary {
             out = replace_phrase(&out, entry);
         }
+        let hungarian = profile.language.as_deref().is_none_or(|l| l == "hu");
+        if opts.enabled && opts.voice_commands && hungarian {
+            out = voice_commands(&out, opts.mode == FormatMode::Document);
+        }
         if opts.enabled {
             match opts.mode {
                 FormatMode::Document => {
@@ -37,6 +41,9 @@ impl Formatter for RuleFormatter {
                 }
                 FormatMode::Code => {}
             }
+        }
+        for snippet in &profile.snippets {
+            out = expand_snippet(&out, snippet);
         }
         Ok(out)
     }
@@ -105,6 +112,72 @@ fn replace_phrase(text: &str, entry: &DictionaryEntry) -> String {
     out
 }
 
+/// A sablon kimondott neve helyére a teljes szöveg kerül. A mondat végére tett pont
+/// ilyenkor a sablon végére esne, ezért onnan elmarad.
+fn expand_snippet(text: &str, snippet: &Snippet) -> String {
+    let trigger = snippet.trigger.trim();
+    let entry = DictionaryEntry { from: trigger.to_owned(), to: snippet.text.clone() };
+    let bare = text.trim_end_matches('.');
+    if !trigger.is_empty() && bare.to_lowercase().ends_with(&trigger.to_lowercase()) {
+        let out = replace_phrase(bare, &entry);
+        if out != bare {
+            return out;
+        }
+    }
+    replace_phrase(text, &entry)
+}
+
+/// Kimondott írásjelek és sortörések. A „pont” szándékosan hiányzik: magyarul túl
+/// gyakori szó („pont jókor”), a mondatzáró pontot pedig a felismerő is kiteszi.
+const COMMANDS: &[(&str, &str)] = &[
+    ("új bekezdés", "\n\n"),
+    ("új sor", "\n"),
+    ("kérdőjel", "?"),
+    ("felkiáltójel", "!"),
+    ("kettőspont", ":"),
+    ("pontosvessző", ";"),
+    ("vessző", ","),
+    ("gondolatjel", " –"),
+];
+
+fn voice_commands(text: &str, capitals: bool) -> String {
+    let word = |t: &str| t.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+    let tokens: Vec<&str> = text.split(' ').filter(|t| !t.is_empty()).collect();
+    let mut out = String::with_capacity(text.len());
+    let mut sentence_start = false;
+    let mut i = 0;
+    while i < tokens.len() {
+        let hit = COMMANDS.iter().find(|(name, _)| {
+            name.split(' ').enumerate().all(|(k, part)| {
+                // Írásjel a parancs két szava között már külön mondat.
+                tokens.get(i + k).is_some_and(|t| word(t) == part)
+                    && (k == 0 || tokens[i + k - 1].ends_with(char::is_alphanumeric))
+            })
+        });
+        if let Some((name, mark)) = hit {
+            i += name.split(' ').count();
+            if !mark.starts_with('\n') {
+                // A felismerő saját írásjele helyett a kimondott marad.
+                out.truncate(out.trim_end_matches([',', '.', ';', ':', '?', '!']).len());
+            }
+            out.push_str(mark);
+            sentence_start = !matches!(*mark, ":" | ";" | "," | " –");
+            continue;
+        }
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push(' ');
+        }
+        if sentence_start && capitals {
+            out.push_str(&capitalize(tokens[i]));
+        } else {
+            out.push_str(tokens[i]);
+        }
+        sentence_start = false;
+        i += 1;
+    }
+    out
+}
+
 fn capitalize(text: &str) -> String {
     let mut chars = text.chars();
     match chars.next() {
@@ -150,5 +223,29 @@ mod tests {
             ]
         };
         assert_eq!(fmt("a VÉ ES KÓD-ban rust, trust", dict), "A VS Code-ban Rust, trust.");
+    }
+
+    #[test]
+    fn spoken_punctuation() {
+        let on = |p: &mut Profile| p.format.voice_commands = true;
+        assert_eq!(fmt("Szia Anna, új sor, holnap jössz kérdőjel", on), "Szia Anna,\nHolnap jössz?");
+        assert_eq!(fmt("Első rész. Új bekezdés. második", on), "Első rész.\n\nMásodik.");
+        assert_eq!(fmt("kell kettőspont tej vessző kenyér", on), "Kell: tej, kenyér.");
+        assert_eq!(fmt("pont jókor, az új sorban", on), "Pont jókor, az új sorban.");
+        assert_eq!(fmt("ez egész új. Sor került rá", on), "Ez egész új. Sor került rá.");
+        // Alapból és más nyelven semmi sem változik.
+        assert_eq!(fmt("ez egy új sor", |_| {}), "Ez egy új sor.");
+        assert_eq!(fmt("új sor", |p| { on(p); p.language = Some("en".into()) }), "Új sor.");
+    }
+
+    #[test]
+    fn snippets_expand_without_stray_period() {
+        let with = |p: &mut Profile| {
+            p.snippets = vec![Snippet { trigger: "aláírásom".into(), text: "Üdv,\nMárton".into() }]
+        };
+        assert_eq!(fmt("Aláírásom.", with), "Üdv,\nMárton");
+        assert_eq!(fmt("Várom a választ. aláírásom", with), "Várom a választ. Üdv,\nMárton");
+        assert_eq!(fmt("az aláírásom után jön", with), "Az Üdv,\nMárton után jön.");
+        assert_eq!(fmt("az aláírásomat kérte", with), "Az aláírásomat kérte.");
     }
 }
