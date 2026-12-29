@@ -1,56 +1,12 @@
-html,
-body {
-  margin: 0;
-  height: 100%;
-  background: transparent;
-  overflow: hidden;
-}
-#pill {
-  box-sizing: border-box;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  padding: 0 20px;
-  border: 1px solid #443d52;
-  border-radius: 26px;
-  background: #18151e;
-  color: #f3eff7;
-  font: 600 13px/1.25 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-}
-#ink {
-  flex: 1;
-  min-width: 0;
-  height: 32px;
-  color: #ff8f66;
-}
-#pill:not([data-phase="recording"]) #ink {
-  display: none;
-}
-#pill[data-phase="transcribing"] #label,
-#pill[data-phase="formatting"] #label {
-  animation: breathe 1.4s ease-in-out infinite;
-}
-#pill[data-phase="done"] {
-  color: #a8dcae;
-}
-#pill[data-phase="error"] {
-  color: #ffb3a6;
-}
-#label {
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-@keyframes breathe {
-  50% {
-    opacity: 0.5;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  #label {
-    animation: none !important;
-  }
-}
+@import "./fonts.css";
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+#pill { box-sizing: border-box; height: 100%; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 0 20px; border: 1px solid #5a3560; border-radius: 26px; background: #2b1230; color: #ffe9de; font: 600 14px/1.25 Figtree, "Segoe UI", system-ui, sans-serif; }
+#wave { flex: 1; min-width: 0; height: 32px; color: #ff8f66; }
+#time { min-width: 2.2em; color: #d3b3c4; text-align: right; font-variant-numeric: tabular-nums; }
+#pill:not([data-phase="recording"]) :is(#wave, #time) { display: none; }
+#pill:is([data-phase="transcribing"], [data-phase="formatting"]) #label { animation: breathe 1.4s ease-in-out infinite; }
+#pill[data-phase="done"] { color: #b4e6b0; }
+#pill[data-phase="error"] { color: #ffb3a6; }
+#label { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+@keyframes breathe { 50% { opacity: 0.5; } }
+@media (prefers-reduced-motion: reduce) { #label { animation: none !important; } }

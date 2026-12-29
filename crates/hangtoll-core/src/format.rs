@@ -129,15 +129,23 @@ fn expand_snippet(text: &str, snippet: &Snippet) -> String {
 
 /// Kimondott írásjelek és sortörések. A „pont” szándékosan hiányzik: magyarul túl
 /// gyakori szó („pont jókor”), a mondatzáró pontot pedig a felismerő is kiteszi.
+/// A felismerő hol egybe, hol külön írja őket, ezért mindkét alak szerepel.
 const COMMANDS: &[(&str, &str)] = &[
     ("új bekezdés", "\n\n"),
+    ("újbekezdés", "\n\n"),
     ("új sor", "\n"),
+    ("újsor", "\n"),
     ("kérdőjel", "?"),
+    ("kérdő jel", "?"),
     ("felkiáltójel", "!"),
+    ("felkiáltó jel", "!"),
     ("kettőspont", ":"),
+    ("kettős pont", ":"),
     ("pontosvessző", ";"),
+    ("pontos vessző", ";"),
     ("vessző", ","),
     ("gondolatjel", " –"),
+    ("gondolat jel", " –"),
 ];
 
 fn voice_commands(text: &str, capitals: bool) -> String {
@@ -233,6 +241,9 @@ mod tests {
         assert_eq!(fmt("kell kettőspont tej vessző kenyér", on), "Kell: tej, kenyér.");
         assert_eq!(fmt("pont jókor, az új sorban", on), "Pont jókor, az új sorban.");
         assert_eq!(fmt("ez egész új. Sor került rá", on), "Ez egész új. Sor került rá.");
+        // Így írja le a valódi felismerő.
+        assert_eq!(fmt("Szia Anna, újsor! Holnap jössz kérdőjel!", on), "Szia Anna,\nHolnap jössz?");
+        assert_eq!(fmt("tejet vessző, kenyeret és kávét felkiáltó jel.", on), "Tejet, kenyeret és kávét!");
         // Alapból és más nyelven semmi sem változik.
         assert_eq!(fmt("ez egy új sor", |_| {}), "Ez egy új sor.");
         assert_eq!(fmt("új sor", |p| { on(p); p.language = Some("en".into()) }), "Új sor.");

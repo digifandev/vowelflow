@@ -29,7 +29,7 @@ const settings = {
     hotkeyMode: "pushToTalk",
     inputDevice: null,
     insertMode: "paste",
-    repasteHotkey: "Ctrl+Shift+V",
+    repasteHotkey: "Ctrl+Alt+V",
     escCancels: true,
     autoStopSecs: 0,
     sounds: false,

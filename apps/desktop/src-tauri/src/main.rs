@@ -2,31 +2,36 @@
 
 mod insert;
 
-use hangtoll_core::audio::{input_devices, InputDevice, Microphone};
+use hangtoll_core::audio::{input_devices, AudioSource, InputDevice, Microphone};
 use hangtoll_core::format::RuleFormatter;
-use hangtoll_core::pipeline::{Dictation, Dictator, Event, Parts, Phase};
-use hangtoll_core::settings::{DictionaryEntry, HotkeyMode, Settings};
+use hangtoll_core::history::{Entry, History, Hour, Stats};
+use hangtoll_core::pipeline::{Dictator, Event, Parts, Phase, TextSink};
+use hangtoll_core::settings::{DeviceSettings, DictionaryEntry, HotkeyMode, PillPosition, Settings, Theme};
 use hangtoll_core::model::{ModelStore, DOWNLOAD_SIZE};
 use hangtoll_core::parakeet::Parakeet;
 use serde::Serialize;
-use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
+use tauri::window::Color;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindowBuilder};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
 
-/// Az utolsó diktálások csak a memóriában élnek; a tartós előzmény külön lépés.
-const RECENT: usize = 20;
+/// A mikrofonpróba magától is véget ér, hogy ne maradjon nyitva a mikrofon.
+const MIC_TEST_MAX: Duration = Duration::from_secs(20);
 
 struct AppState {
     settings: Arc<RwLock<Settings>>,
     path: PathBuf,
     dictator: Dictator,
-    recent: Mutex<VecDeque<Dictation>>,
+    history: Mutex<History>,
+    stats: Mutex<Stats>,
+    /// Hamisra állítva a futó mikrofonpróba leáll.
+    mic_test: Mutex<Arc<AtomicBool>>,
     /// Miért nem él a gyorsbillentyű vagy a mentett beállítás, ha nem él.
     startup_error: Mutex<Option<String>>,
     /// A lenyomva tartott billentyű ismétlései ellen.
@@ -42,7 +47,11 @@ struct AppState {
 #[serde(rename_all = "camelCase")]
 struct Snapshot {
     settings: Settings,
-    recent: Vec<Dictation>,
+    /// A legújabb van elöl.
+    history: Vec<Entry>,
+    stats: Vec<Hour>,
+    autostart: bool,
+    version: String,
     startup_error: Option<String>,
     speech_ready: bool,
     installing: Option<u64>,
@@ -50,15 +59,111 @@ struct Snapshot {
 }
 
 #[tauri::command]
-fn snapshot(state: State<AppState>) -> Snapshot {
+fn snapshot(app: AppHandle, state: State<AppState>) -> Snapshot {
     Snapshot {
         settings: state.settings.read().unwrap().clone(),
-        recent: state.recent.lock().unwrap().iter().cloned().collect(),
+        history: state.history.lock().unwrap().entries().iter().rev().cloned().collect(),
+        stats: state.stats.lock().unwrap().hours(),
+        autostart: app.autolaunch().is_enabled().unwrap_or(false),
+        version: app.package_info().version.to_string(),
         startup_error: state.startup_error.lock().unwrap().clone(),
         speech_ready: state.store.installed(),
         installing: *state.installing.lock().unwrap(),
         download_size: DOWNLOAD_SIZE,
     }
+}
+
+#[tauri::command]
+fn update_history(state: State<AppState>, id: u64, text: String, starred: bool) -> Result<(), String> {
+    state.history.lock().unwrap().update(id, text, starred).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_history(state: State<AppState>, ids: Vec<u64>) -> Result<(), String> {
+    state.history.lock().unwrap().remove(&ids).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn clear_history(state: State<AppState>) -> Result<(), String> {
+    state.history.lock().unwrap().clear().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn clear_stats(state: State<AppState>) -> Result<(), String> {
+    state.stats.lock().unwrap().clear().map_err(|e| e.to_string())
+}
+
+/// A Letöltések mappába ment, meglévő fájlt sosem ír felül. A helyi dátumokat a felület
+/// írja bele, ezért a kész tartalmat kapja meg.
+#[tauri::command]
+fn export_history(app: AppHandle, format: String, content: String) -> Result<String, String> {
+    if !["txt", "md", "csv"].contains(&format.as_str()) {
+        return Err("Ismeretlen fájlformátum".into());
+    }
+    let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+    for n in 1..1000 {
+        let suffix = if n == 1 { String::new() } else { format!("-{n}") };
+        let path = dir.join(format!("vowelflow-elozmenyek{suffix}.{format}"));
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut file) => {
+                return std::io::Write::write_all(&mut file, content.as_bytes())
+                    .map(|_| path.display().to_string())
+                    .map_err(|e| format!("Az exportálás nem sikerült: {e}"));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(format!("Az exportálás nem sikerült: {e}")),
+        }
+    }
+    Err("Túl sok korábbi export van a Letöltések mappában".into())
+}
+
+#[tauri::command]
+fn set_autostart(app: AppHandle, on: bool) -> Result<(), String> {
+    let launcher = app.autolaunch();
+    if on { launcher.enable() } else { launcher.disable() }.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn cancel_dictation(state: State<AppState>) {
+    state.dictator.cancel();
+}
+
+/// Csak a jelszintet küldi a felületnek, a hangot eldobja.
+#[tauri::command]
+fn mic_test(app: AppHandle, state: State<AppState>, on: bool) {
+    let mut current = state.mic_test.lock().unwrap();
+    current.store(false, SeqCst);
+    if !on {
+        return;
+    }
+    let running = Arc::new(AtomicBool::new(true));
+    *current = running.clone();
+    let device = state.settings.read().unwrap().device.input_device.clone();
+    std::thread::spawn(move || {
+        let levels = app.clone();
+        let level = Arc::new(move |value: f32| {
+            let _ = levels.emit("mic-level", value);
+        });
+        let error = match Microphone.start(device.as_deref(), level) {
+            Ok(capture) => {
+                let start = Instant::now();
+                while running.load(SeqCst)
+                    && !capture.ended()
+                    && start.elapsed() < MIC_TEST_MAX
+                    && app.get_webview_window("settings").is_some()
+                {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                drop(capture.finish());
+                None
+            }
+            Err(e) => Some(e.to_string()),
+        };
+        // Ha közben új próba indult, annak a végét majd az jelzi.
+        if running.swap(false, SeqCst) || error.is_some() {
+            let _ = app.emit("mic-test-end", error);
+        }
+    });
 }
 
 /// Letölti a beszédfelismerőt. Csak a felhasználó gombnyomására indul.
@@ -128,31 +233,108 @@ async fn list_devices() -> Result<Vec<InputDevice>, String> {
 
 #[tauri::command]
 fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> Result<(), String> {
-    let old = state.settings.read().unwrap().device.hotkey.clone();
+    let old = state.settings.read().unwrap().device.clone();
+    let hotkeys = |d: &DeviceSettings| (d.hotkey.clone(), d.repaste_hotkey.clone());
+    // A gyorsbillentyűhöz csak akkor nyúlunk, ha tényleg változott, vagy korábban nem élt.
+    let touch = hotkeys(&old) != hotkeys(&settings.device) || state.startup_error.lock().unwrap().is_some();
     let restore = |e: String| {
-        let _ = register_hotkey(&app, &old);
+        if touch {
+            let _ = register_hotkeys(&app, &old);
+        }
         e
     };
-    register_hotkey(&app, &settings.device.hotkey).map_err(restore)?;
+    if touch {
+        register_hotkeys(&app, &settings.device).map_err(restore)?;
+    }
     settings.save(&state.path).map_err(|e| restore(e.to_string()))?;
+    let keep_days = settings.device.keep_days;
     *state.settings.write().unwrap() = settings;
+    if keep_days != old.keep_days {
+        state.history.lock().unwrap().prune(keep_days, now_ms()).map_err(|e| e.to_string())?;
+    }
     *state.startup_error.lock().unwrap() = None;
     Ok(())
 }
 
-fn register_hotkey(app: &AppHandle, hotkey: &str) -> Result<(), String> {
-    let shortcut: Shortcut =
-        hotkey.parse().map_err(|e| format!("Érvénytelen gyorsbillentyű ({hotkey}): {e}"))?;
-    let shortcuts = app.global_shortcut();
-    shortcuts.unregister_all().map_err(|e| e.to_string())?;
-    shortcuts
-        .register(shortcut)
-        .map_err(|e| format!("A(z) {hotkey} nem foglalható le, lehet, hogy más program használja ({e})"))
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
-fn on_hotkey(app: &AppHandle, key: ShortcutState) {
+fn parse_hotkey(hotkey: &str) -> Result<Shortcut, String> {
+    hotkey.parse().map_err(|e| format!("Érvénytelen gyorsbillentyű ({hotkey}): {e}"))
+}
+
+fn register_hotkeys(app: &AppHandle, device: &DeviceSettings) -> Result<(), String> {
+    let mut wanted = vec![(&device.hotkey, parse_hotkey(&device.hotkey)?)];
+    if let Some(repaste) = &device.repaste_hotkey {
+        let shortcut = parse_hotkey(repaste)?;
+        if shortcut == wanted[0].1 {
+            return Err("Ez a gyorsbillentyű már a diktálásé, válassz másikat".into());
+        }
+        wanted.push((repaste, shortcut));
+    }
+    let shortcuts = app.global_shortcut();
+    shortcuts.unregister_all().map_err(|e| e.to_string())?;
+    for (name, shortcut) in wanted {
+        shortcuts.register(shortcut).map_err(|e| {
+            format!("A(z) {name} nem foglalható le, lehet, hogy más program használja ({e})")
+        })?;
+    }
+    Ok(())
+}
+
+/// Az Esc csak felvétel közben a miénk, máskor minden program a szokásos módon kapja meg.
+fn hold_escape(app: &AppHandle, hold: bool) {
+    let escape = Shortcut::new(None, Code::Escape);
+    let shortcuts = app.global_shortcut();
+    match (hold, shortcuts.is_registered(escape)) {
+        (true, false) => {
+            let _ = shortcuts.register(escape);
+        }
+        (false, true) => {
+            let _ = shortcuts.unregister(escape);
+        }
+        _ => {}
+    }
+}
+
+/// Újra beilleszti az utolsó szöveget, például ha elsőre rossz ablakba került.
+fn repaste(app: &AppHandle) {
     let state = app.state::<AppState>();
-    let mode = state.settings.read().unwrap().device.hotkey_mode;
+    let last = state.history.lock().unwrap().entries().last().map(|e| e.text.clone());
+    let settings = state.settings.read().unwrap().clone();
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let result = match last {
+            Some(text) => insert::ActiveWindow::default().deliver(&text, &settings),
+            None => Err("Még nincs mit beilleszteni".into()),
+        };
+        if let Err(message) = result {
+            on_event(&app, Event::Phase { phase: Phase::Error, message: Some(message) });
+        }
+    });
+}
+
+fn on_hotkey(app: &AppHandle, shortcut: &Shortcut, key: ShortcutState) {
+    let state = app.state::<AppState>();
+    if *shortcut == Shortcut::new(None, Code::Escape) {
+        if key == ShortcutState::Pressed {
+            state.dictator.cancel();
+        }
+        return;
+    }
+    let (mode, is_repaste) = {
+        let settings = state.settings.read().unwrap();
+        let device = &settings.device;
+        let repaste = device.repaste_hotkey.as_deref().and_then(|h| parse_hotkey(h).ok());
+        (device.hotkey_mode, repaste.as_ref() == Some(shortcut))
+    };
+    if is_repaste {
+        if key == ShortcutState::Pressed {
+            repaste(app);
+        }
+        return;
+    }
     match key {
         ShortcutState::Pressed if state.held.swap(true, SeqCst) => {}
         ShortcutState::Pressed if !can_record(app) => {}
@@ -174,12 +356,34 @@ fn on_event(app: &AppHandle, event: Event) {
         Event::Level { .. } => {
             // A jelszint nem állapotváltás: a pill láthatóságához nem nyúl.
         }
-        Event::Phase { phase, .. } => show_pill(app, *phase),
+        Event::Phase { phase, .. } => {
+            show_pill(app, *phase);
+            let (escape, sounds) = {
+                let state = app.state::<AppState>();
+                let settings = state.settings.read().unwrap();
+                (settings.device.esc_cancels, settings.device.sounds)
+            };
+            hold_escape(app, escape && *phase == Phase::Recording);
+            if sounds {
+                let _ = app.emit_to("pill", "cue", phase);
+            }
+        }
         Event::Result { dictation } => {
             let state = app.state::<AppState>();
-            let mut recent = state.recent.lock().unwrap();
-            recent.push_front(dictation.clone());
-            recent.truncate(RECENT);
+            let temporary = !state.settings.read().unwrap().device.save_history;
+            let (entry, saved) = state.history.lock().unwrap().add(Entry {
+                at: now_ms(),
+                text: dictation.text.clone(),
+                audio_ms: dictation.audio_ms,
+                total_ms: dictation.total_ms,
+                temporary,
+                ..Default::default()
+            });
+            let saved = saved.and(state.stats.lock().unwrap().add(&entry));
+            let _ = app.emit("history", &entry);
+            if let Err(e) = saved {
+                let _ = app.emit("notice", e.to_string());
+            }
         }
     }
     let _ = app.emit("dictation", &event);
@@ -200,7 +404,8 @@ fn show_pill(app: &AppHandle, phase: Phase) {
     };
     // Új felvételkor vagy rejtett állapotból mindig az aktuális kijelzőre kerül.
     if phase == Phase::Recording || !pill.is_visible().unwrap_or(false) {
-        place_pill(&pill);
+        let position = state.settings.read().unwrap().device.pill_position;
+        place_pill(&pill, position);
     }
     let _ = pill.show();
     if let Some(delay) = hide_after {
@@ -214,8 +419,8 @@ fn show_pill(app: &AppHandle, phase: Phase) {
     }
 }
 
-/// Alulra, középre, arra a kijelzőre, amelyiken az egérmutató van.
-fn place_pill(pill: &tauri::WebviewWindow) {
+/// Alulra vagy felülre, középre, arra a kijelzőre, amelyiken az egérmutató van.
+fn place_pill(pill: &tauri::WebviewWindow, position: PillPosition) {
     let monitor = pill
         .cursor_position()
         .ok()
@@ -226,7 +431,12 @@ fn place_pill(pill: &tauri::WebviewWindow) {
         let margin = (24.0 * monitor.scale_factor()) as i32;
         let _ = pill.set_position(PhysicalPosition::new(
             area.position.x + (area.size.width as i32 - size.width as i32) / 2,
-            area.position.y + area.size.height as i32 - size.height as i32 - margin,
+            match position {
+                PillPosition::Top => area.position.y + margin,
+                PillPosition::Bottom => {
+                    area.position.y + area.size.height as i32 - size.height as i32 - margin
+                }
+            },
         ));
     }
 }
@@ -241,11 +451,17 @@ fn show_settings(app: &AppHandle) {
             let _ = window.set_focus();
             return;
         }
+        // Az ablak alapszíne a felületével egyezik, hogy megnyitáskor ne villanjon.
+        let theme = app.state::<AppState>().settings.read().unwrap().device.theme;
+        let light = theme == Theme::Light
+            || theme == Theme::System
+                && app.get_webview_window("pill").and_then(|w| w.theme().ok()) == Some(tauri::Theme::Light);
+        let background = if light { Color(255, 246, 241, 255) } else { Color(26, 18, 32, 255) };
         let built = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("index.html".into()))
             .title("Vowelflow")
-            .inner_size(520.0, 720.0)
+            .inner_size(960.0, 700.0)
             .min_inner_size(420.0, 480.0)
-            .background_color(tauri::window::Color(24, 21, 30, 255))
+            .background_color(background)
             .build();
         if let Err(e) = built {
             eprintln!("A beállításablak nem nyílt meg: {e}");
@@ -272,7 +488,19 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         Ok(s) => (s, None),
         Err(e) => (Settings::default(), Some(e.to_string())),
     };
-    let hotkey = settings.device.hotkey.clone();
+    let device = settings.device.clone();
+    let mut load_error = load_error;
+    let data = app.path().app_config_dir()?;
+    let history_path = data.join("history.jsonl");
+    let mut history = History::load(history_path.clone()).or_else(|e| {
+        // Olvashatatlan fájlnál félretesszük, és üres előzménnyel indulunk.
+        load_error.get_or_insert(e.to_string());
+        let _ = std::fs::rename(&history_path, history_path.with_extension("jsonl.bad"));
+        History::load(history_path.clone())
+    })?;
+    if let Err(e) = history.prune(device.keep_days, now_ms()) {
+        load_error.get_or_insert(e.to_string());
+    }
     let settings = Arc::new(RwLock::new(settings));
 
     let store = ModelStore::new(app.path().app_local_data_dir()?.join("speech"));
@@ -289,7 +517,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         settings,
         path,
         dictator,
-        recent: Default::default(),
+        history: Mutex::new(history),
+        stats: Mutex::new(Stats::load(data.join("stats.json"))),
+        mic_test: Default::default(),
         startup_error: Mutex::new(load_error),
         held: Default::default(),
         pill_epoch: Default::default(),
@@ -297,22 +527,30 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         installing: Default::default(),
     });
 
-    if let Err(e) = register_hotkey(&handle, &hotkey) {
+    if let Err(e) = register_hotkeys(&handle, &device) {
         app.state::<AppState>().startup_error.lock().unwrap().get_or_insert(e);
     }
     if let Some(pill) = app.get_webview_window("pill") {
         let _ = pill.set_ignore_cursor_events(true);
     }
 
-    let open = MenuItem::with_id(app, "open", "Beállítások", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Vowelflow megnyitása", true, None::<&str>)?;
     let record = MenuItem::with_id(app, "toggle", "Diktálás indítása / leállítása", true, None::<&str>)?;
+    let copy_last = MenuItem::with_id(app, "copy", "Utolsó szöveg másolása", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Kilépés", true, None::<&str>)?;
     let mut tray = TrayIconBuilder::new()
         .tooltip("Vowelflow")
-        .menu(&Menu::with_items(app, &[&open, &record, &quit])?)
+        .menu(&Menu::with_items(app, &[&open, &record, &copy_last, &quit])?)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => show_settings(app),
             "toggle" => toggle(app),
+            "copy" => {
+                let state = app.state::<AppState>();
+                let last = state.history.lock().unwrap().entries().last().map(|e| e.text.clone());
+                if let Some(text) = last {
+                    let _ = insert::copy(&text);
+                }
+            }
             "quit" => app.exit(0),
             _ => {}
         });
@@ -333,15 +571,24 @@ fn main() {
         }))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _shortcut, event| on_hotkey(app, event.state()))
+                .with_handler(|app, shortcut, event| on_hotkey(app, shortcut, event.state()))
                 .build(),
         )
+        .plugin(tauri_plugin_autostart::Builder::new().args(["--hidden"]).build())
         .invoke_handler(tauri::generate_handler![
             snapshot,
             list_devices,
             save_settings,
             install_speech,
             toggle_dictation,
+            cancel_dictation,
+            update_history,
+            delete_history,
+            clear_history,
+            clear_stats,
+            export_history,
+            set_autostart,
+            mic_test,
             copy_text,
             learn
         ])
