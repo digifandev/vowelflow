@@ -185,9 +185,12 @@ function MicTest({ fail }: { fail: (e: unknown) => void }) {
   const [running, setRunning] = useState(false);
   const [level, setLevel] = useState(0);
   const [heard, setHeard] = useState(false);
+  // Az eszköz megnyitása másodpercekig is tarthat.
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     const stops = [
       onMicLevel((rms) => {
+        setOpen(true);
         setLevel(Math.min(1, Math.sqrt(rms) * 2.6));
         if (rms > 0.01) setHeard(true);
       }),
@@ -204,6 +207,7 @@ function MicTest({ fail }: { fail: (e: unknown) => void }) {
   }, []);
   const toggle = () => {
     if (!running) setHeard(false);
+    setOpen(false);
     setLevel(0);
     setRunning(!running);
     void micTest(!running).catch(fail);
@@ -213,7 +217,7 @@ function MicTest({ fail }: { fail: (e: unknown) => void }) {
       label="Mikrofonpróba"
       hint={
         running
-          ? heard ? "Jól hallak." : "Mondj valamit."
+          ? !open ? "Megnyitom a mikrofont…" : heard ? "Jól hallak." : "Mondj valamit."
           : heard ? "Jól hallottalak." : "Nem veszek fel semmit, csak a hangerőt mutatom."
       }
     >
