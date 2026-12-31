@@ -147,6 +147,16 @@ A beállítások helye Windowson `%APPDATA%\org.hangtoll.desktop\settings.json`,
 `~/.config/org.hangtoll.desktop/settings.json`. Ugyanitt van az előzmény (`history.jsonl`) és a
 statisztika (`stats.json`).
 
+## Privacy and code signing policy
+
+This program will not transfer any information to other networked systems unless specifically requested by the user
+or the person installing or operating it. It has no telemetry; the only download is the speech recogniser, started by
+the user. See the [privacy policy](https://vowelflow.web.app/adatvedelem.html#privacy).
+
+Releases are not signed yet; we are applying to the SignPath Foundation. The
+[code signing policy](https://vowelflow.web.app/adatvedelem.html#code-signing-policy) describes the roles and the
+build process. Installers are built by [GitHub Actions](https://github.com/digifandev/vowelflow/actions).
+
 ## Licenc
 
 A program kódja [MIT](LICENSE) licencű. Más licencű részek:

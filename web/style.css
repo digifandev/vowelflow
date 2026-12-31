@@ -178,3 +178,12 @@ footer a{padding:10px 0}footer p{margin-right:auto}
   .tabs button{padding:0 15px}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
+
+.doc{background:linear-gradient(#ffe2bd,var(--sand) 420px)}
+.doc header{padding-inline:max(var(--gutter),calc(50vw - 380px))}
+.doc main{width:auto;max-width:none;padding:clamp(20px,4vw,50px) max(var(--gutter),calc(50vw - 380px)) 90px}
+.doc h1{max-width:none;font-size:clamp(40px,6vw,72px);margin-bottom:20px}
+.doc h2{font-size:32px;margin:44px 0 12px}
+.doc section{padding:0}
+.doc main p,.doc li{max-width:68ch;margin-bottom:12px}
+.doc ul{padding-left:22px}

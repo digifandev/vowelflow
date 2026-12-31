@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Adatvédelem és aláírás – Vowelflow</title>
+<meta name="description" content="Milyen adatot kezel a Vowelflow, és hogyan készülnek a telepítői. Privacy policy and code signing policy.">
+<meta name="theme-color" content="#ffc79c">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css?v=4">
+</head>
+<body class="doc">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="mark" viewBox="75 109 362 294"><path d="M100 134v112M178 200v112M256 266v112M334 200v112M412 134v112" fill="none" stroke="currentColor" stroke-width="50" stroke-linecap="round" stroke-linejoin="round"/></symbol></svg>
+<header><a class="brand" href="./"><svg aria-hidden="true"><use href="#mark"/></svg>Vowelflow</a><nav aria-label="Az oldal részei"><a class="git" href="#privacy" lang="en">Privacy</a><a class="git" href="#code-signing-policy" lang="en">Code signing</a></nav></header>
+<main>
+<h1>Adatvédelem</h1>
+<p>A Vowelflow nem küld el rólad semmit. Nincs fiók, telemetria vagy hibajelentés, és a hangod nem hagyja el a gépedet.</p>
+<h2>A program</h2>
+<ul>
+<li><b>Hang:</b> csak akkor veszi fel, amikor diktálsz vagy a mikrofont próbálod. A memóriában dolgozza fel, és nem menti el.</li>
+<li><b>Leírt szöveg:</b> az előzmények egy fájlban vannak a gépeden. Törölheted őket, korlátozhatod a megőrzést, vagy kikapcsolhatod a mentést.</li>
+<li><b>Vágólap:</b> a szöveget a vágólapon át illeszti be, utána visszateszi a korábbi tartalmát.</li>
+<li><b>Internet:</b> egyetlen dologhoz kell, és azt is csak a te gombnyomásodra kezdi el: letölti a beszédfelismerőt a Hugging Face-ről és a GitHubról. Ilyenkor ők látják az IP-címedet, ahogy bármelyik letöltésnél. Rájuk a <a href="https://huggingface.co/privacy">Hugging Face</a> és a <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub</a> szabályzata vonatkozik.</li>
+<li><b>Telepítés:</b> ha a gépeden nincs meg a Microsoft WebView2, a telepítő letölti a Microsofttól. Az ablakot ez a Windows-összetevő rajzolja ki.</li>
+</ul>
+<h2>Ez a weboldal</h2>
+<p>Nincsenek rajta sütik, mérőkódok vagy külső betűtípusok. A tárhelyet a Google Firebase adja, amely a kiszolgáláshoz <a href="https://firebase.google.com/support/privacy">naplózza a látogatók IP-címét</a>.</p>
+<section lang="en" id="privacy">
+<h2>Privacy policy</h2>
+<p>This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.</p>
+<ul>
+<li>Speech is processed in memory on your own computer and is never saved or uploaded. There is no account, telemetry or crash reporting.</li>
+<li>Transcripts are kept in a local file. You can delete them, limit how long they are kept, or turn history off.</li>
+<li>When you press the download button, the program fetches the speech recogniser from Hugging Face and GitHub, whose own privacy policies then apply (<a href="https://huggingface.co/privacy">Hugging Face</a>, <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub</a>). The installer may download Microsoft WebView2 if Windows does not have it.</li>
+<li>This website uses no cookies or analytics. It is hosted on Google Firebase, which logs IP addresses to serve it.</li>
+</ul>
+</section>
+<section lang="en" id="code-signing-policy">
+<h2>Code signing policy</h2>
+<p><b>Current status:</b> releases are not signed yet. We are applying to the SignPath Foundation. Once the project is accepted, the following applies to signed releases:</p>
+<p>Free code signing provided by <a href="https://about.signpath.io">SignPath.io</a>, certificate by <a href="https://signpath.org">SignPath Foundation</a>.</p>
+<ul>
+<li>Committers and reviewers: <a href="https://github.com/digifandev">digifandev</a></li>
+<li>Approvers: <a href="https://github.com/digifandev">digifandev</a></li>
+<li>Installers are built from the public source code by <a href="https://github.com/digifandev/vowelflow/actions">GitHub Actions</a>. Every release is approved by hand.</li>
+<li>Privacy: see the <a href="#privacy">privacy policy</a> above.</li>
+</ul>
+<p>To report a problem, <a href="https://github.com/digifandev/vowelflow/issues">open an issue</a>.</p>
+</section>
+</main>
+</body>
+</html>
