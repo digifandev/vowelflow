@@ -5,7 +5,16 @@
 
 # Szolgáltatások, márkák
 WhatsApp = vatszep, vatszap, vacap, voccap, vocap
-Facebook = fészbuk, fézbuk, fecsbuk
+Dropbox = dropboksz
+Foodpanda = fúdpanda, fútpanda, fudpanda
+Telekom = telekom
+Vinted = vinted
+Jófogás = jó fogás ? árul, hirdet, elad, vettem, vásárol, rendel
+Tinder = tinder
+Shopify- = sopifáj
+Etsy- = ecci
+Media Markt = média markt, médiamarkt
+Facebook = facebuk, fészbuk, fézbuk, fecsbuk
 YouTube- = jutyúb, jutúb, jútúb, jutyub
 Messenger = messzenger, messzendzser, meszindzser
 Instagram = insztagram, insztagrem

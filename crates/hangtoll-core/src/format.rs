@@ -1,3 +1,5 @@
+use crate::correct::{core, known, Known};
+use crate::phonetic::{prefix_distances, sounds};
 use crate::settings::{DictionaryEntry, FormatMode, Profile, Snippet};
 use crate::Result;
 
@@ -24,17 +26,18 @@ impl Formatter for RuleFormatter {
         }
         let hungarian = profile.language.as_deref().is_none_or(|l| l == "hu");
         if opts.enabled && opts.voice_commands && hungarian {
-            out = voice_commands(&out, opts.mode == FormatMode::Document);
+            out = voice_commands(&out, opts.mode != FormatMode::Code);
         }
         if opts.enabled {
             match opts.mode {
                 FormatMode::Document => {
-                    out = capitalize(&out);
+                    out = capitalize_sentences(&out);
                     if out.ends_with(|c: char| c.is_alphanumeric() || matches!(c, '%' | ')' | '"' | '”')) {
                         out.push('.');
                     }
                 }
                 FormatMode::Chat => {
+                    out = capitalize_sentences(&out);
                     if out.ends_with('.') && !out.ends_with("..") {
                         out.pop();
                     }
@@ -115,16 +118,54 @@ fn replace_phrase(text: &str, entry: &DictionaryEntry) -> String {
 /// A sablon kimondott neve helyére a teljes szöveg kerül. A mondat végére tett pont
 /// ilyenkor a sablon végére esne, ezért onnan elmarad.
 fn expand_snippet(text: &str, snippet: &Snippet) -> String {
-    let trigger = snippet.trigger.trim();
-    let entry = DictionaryEntry { from: trigger.to_owned(), to: snippet.text.clone() };
-    let bare = text.trim_end_matches('.');
-    if !trigger.is_empty() && bare.to_lowercase().ends_with(&trigger.to_lowercase()) {
-        let out = replace_phrase(bare, &entry);
-        if out != bare {
-            return out;
-        }
+    let trigger: Vec<String> = snippet.trigger.split_whitespace().map(|w| core(w).to_lowercase()).collect();
+    let name = trigger.join(" ");
+    if name.is_empty() {
+        return text.to_owned();
     }
-    replace_phrase(text, &entry)
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while !rest.is_empty() {
+        let space = rest.len() - rest.trim_start().len();
+        out.push_str(&rest[..space]);
+        rest = &rest[space..];
+        // A név szavaival azonos számú szó, köztük írásjel nélkül.
+        let end = rest.split_whitespace().nth(trigger.len() - 1).map(|w| w.as_ptr() as usize - rest.as_ptr() as usize + w.len());
+        if let Some(end) = end {
+            let window = &rest[..end];
+            let heard = core(window);
+            let words: Vec<&str> = heard.split_whitespace().collect();
+            let joined = words.len() == trigger.len() && words.iter().all(|w| core(w) == *w);
+            if joined && same_name(&name, &words.join(" ").to_lowercase()) {
+                let at = heard.as_ptr() as usize - window.as_ptr() as usize;
+                let tail = &window[at + heard.len()..];
+                out.push_str(&window[..at]);
+                out.push_str(&snippet.text);
+                rest = &rest[end..];
+                if !(rest.trim().is_empty() && tail.chars().all(|c| matches!(c, '.' | '!'))) {
+                    out.push_str(tail);
+                }
+                continue;
+            }
+        }
+        let word = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        out.push_str(&rest[..word]);
+        rest = &rest[word..];
+    }
+    out
+}
+
+/// A sablon neve hangzás szerint is egyezhet: a „signo” sablont a „Szignó” is előhívja.
+/// Két létező szót viszont nem keverünk össze.
+fn same_name(name: &str, heard: &str) -> bool {
+    if name == heard {
+        return true;
+    }
+    let real = |s: &str| s.split(' ').all(|w| matches!(known(w), Known::Word));
+    let list = |s: &str| -> Vec<u8> { sounds(s).iter().map(|s| s.sound).collect() };
+    let (a, b) = (list(name), list(heard));
+    let allowed = if a.len() < 5 { 0.0 } else { 0.5 };
+    a.len() > 2 && !(real(name) && real(heard)) && prefix_distances(&a, &b)[b.len()] <= allowed + 0.01
 }
 
 /// Kimondott írásjelek és sortörések. A „pont” szándékosan hiányzik: magyarul túl
@@ -186,6 +227,42 @@ fn voice_commands(text: &str, capitals: bool) -> String {
     out
 }
 
+/// Minden mondat nagybetűvel kezdődik. Rövidítés és sorszám pontja nem zár mondatot.
+fn capitalize_sentences(text: &str) -> String {
+    const SHORT: &[&str] = &[
+        "pl", "kb", "stb", "ill", "ún", "dr", "ifj", "id", "özv", "prof", "vö", "ua", "uo", "max", "min", "tel", "db",
+        "ker", "szt", "ld", "lásd", "márc", "jan", "febr", "ápr", "jún", "júl", "aug", "szept", "okt", "nov", "dec",
+    ];
+    let mut out = String::with_capacity(text.len());
+    let mut start = true;
+    for token in text.split_inclusive(char::is_whitespace) {
+        let word = token.trim_matches(|c: char| !c.is_alphanumeric());
+        // „iPhone”, „eBay”: a szó belső nagybetűje szándékos.
+        if start && !word.chars().any(char::is_uppercase) {
+            let at = token.len() - token.trim_start_matches(|c: char| !c.is_alphanumeric()).len();
+            out.push_str(&token[..at]);
+            out.push_str(&capitalize(&token[at..]));
+        } else {
+            out.push_str(token);
+        }
+        let end = token.trim_end().trim_end_matches(['"', '”', '’', '\'', ')', '»']);
+        start = match end.chars().last() {
+            _ if token.ends_with('\n') => true,
+            Some('!' | '?') => true,
+            Some('.') => {
+                let lower = word.to_lowercase();
+                !end.ends_with("..")
+                    && word.chars().count() > 1
+                    && !word.chars().all(|c| c.is_ascii_digit() || "IVXLC".contains(c))
+                    && !SHORT.contains(&lower.as_str())
+            }
+            // Különálló írásjel („–”) nem kezd és nem szakít meg mondatot.
+            _ => start && word.is_empty(),
+        };
+    }
+    out
+}
+
 fn capitalize(text: &str) -> String {
     let mut chars = text.chars();
     match chars.next() {
@@ -215,7 +292,7 @@ mod tests {
 
     #[test]
     fn modes() {
-        assert_eq!(fmt("jó lesz.", |p| p.format.mode = FormatMode::Chat), "jó lesz");
+        assert_eq!(fmt("jó lesz.", |p| p.format.mode = FormatMode::Chat), "Jó lesz");
         assert_eq!(fmt("git status", |p| p.format.mode = FormatMode::Code), "git status");
         assert_eq!(fmt(" öö nyers ", |p| p.format.enabled = false), "öö nyers");
         assert_eq!(fmt("kész?", |_| {}), "Kész?");
@@ -247,6 +324,39 @@ mod tests {
         // Alapból és más nyelven semmi sem változik.
         assert_eq!(fmt("ez egy új sor", |_| {}), "Ez egy új sor.");
         assert_eq!(fmt("új sor", |p| { on(p); p.language = Some("en".into()) }), "Új sor.");
+    }
+
+    #[test]
+    fn every_sentence_starts_with_a_capital() {
+        let doc = |t: &str| fmt(t, |_| {});
+        assert_eq!(doc("szia. hogy vagy? jól! örülök neki"), "Szia. Hogy vagy? Jól! Örülök neki.");
+        assert_eq!(doc("a 8. osztály, pl. a dr. kovács, stb. itt van"), "A 8. osztály, pl. a dr. kovács, stb. itt van.");
+        assert_eq!(doc("várj... mindjárt. „ez az.” iPhone kell"), "Várj... mindjárt. „Ez az.” iPhone kell.");
+        assert_eq!(fmt("első sor\nmásodik sor", |p| p.format.remove_fillers = false), "Első sor\nMásodik sor.");
+        assert_eq!(fmt("jó lesz. holnap megyek.", |p| p.format.mode = FormatMode::Chat), "Jó lesz. Holnap megyek");
+        assert_eq!(fmt("git add. git push", |p| p.format.mode = FormatMode::Code), "git add. git push");
+    }
+
+    #[test]
+    fn snippets_match_by_sound() {
+        let expand = |trigger: &str, text: &str| {
+            expand_snippet(text, &Snippet { trigger: trigger.into(), text: "Üdv,\nMárton".into() })
+        };
+        for heard in ["Szignó.", "Signó.", "szignó!", "signo", "Szignó"] {
+            assert_eq!(expand("signo", heard), "Üdv,\nMárton", "{heard}");
+        }
+        assert_eq!(expand("signo", "Várom a választ. Signó."), "Várom a választ. Üdv,\nMárton");
+        assert_eq!(expand("signo", "Ide szignó, oda nem."), "Ide Üdv,\nMárton, oda nem.");
+        assert_eq!(expand("céges aláírás", "Kész.\nCéges aláírás."), "Kész.\nÜdv,\nMárton");
+        for (trigger, text) in [
+            ("signo", "A signal és a szigma más."),
+            ("kor", "Ez a kór."),
+            ("aláírásom", "Az aláírásod kell."),
+            ("céges aláírás", "A céges, aláírás nélkül."),
+            ("", "Szia."),
+        ] {
+            assert_eq!(expand(trigger, text), text);
+        }
     }
 
     #[test]

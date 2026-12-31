@@ -46,6 +46,9 @@ writeFileSync(join(out, "LICENCEK.txt"), "\ufeff" + [
   "Vowelflow\n\n" + readFileSync(join(root, "LICENSE"), "utf8").trim(),
   "Magyar szólista: a FrequencyWords (https://github.com/hermitdave/FrequencyWords) OpenSubtitles 2018-as\n" +
   "listájából készült, szűrve és átalakítva. Licence: CC BY-SA 4.0,\nhttps://creativecommons.org/licenses/by-sa/4.0/",
+  "Tulajdonnevek listája (nevek.txt): a Magyar Ispell 1.9 helyesírási szótárból készült, (c) Németh László és\n" +
+  "Godó Ferenc, 2025, http://magyarispell.sf.net. Licence: MPL 2.0, https://mozilla.org/MPL/2.0/\n" +
+  "Forrása: https://github.com/digifandev/vowelflow/blob/main/crates/hangtoll-core/data/nevek.txt",
   ...["Figtree", "Gabarito"].map((font) => readFileSync(join(root, `apps/desktop/src/fonts/OFL-${font}.txt`), "utf8").trim()),
   "Microsoft Visual C++ futtatókönyvtár (msvcp140, vcomp140, vcruntime140): a Microsoft terjeszthető fájljai.",
   "Felhasznált könyvtárak:\n\n" + parts.map((p) => `${p.name} | ${p.license} | ${p.url ?? ""}`).join("\n"),

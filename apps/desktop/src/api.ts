@@ -64,6 +64,8 @@ export interface Snapshot {
   stats: Hour[];
   startupError: string | null;
   speechReady: boolean;
+  /** Működik, de van pontosabb felismerő. */
+  speechOutdated: boolean;
   /** Letöltött bájtok, ha éppen fut a letöltés. */
   installing: number | null;
   downloadSize: number;

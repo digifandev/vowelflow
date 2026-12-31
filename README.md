@@ -17,9 +17,10 @@
 
 Lenyomod a gyorsbillentyűt, beszélsz, elengeded, és a szöveg megjelenik ott, ahol a kurzor áll.
 
-- **Helyben fut.** Egyszer letölti a beszédfelismerőt (365 MB), utána internet sem kell. Nincs fiók,
+- **Helyben fut.** Egyszer letölti a beszédfelismerőt (425 MB), utána internet sem kell. Nincs fiók,
   előfizetés vagy telemetria.
 - **Ismeri a magyar kiejtést.** A „vatszeppon” szóból WhatsAppon lesz, a „jutyúbra” szóból YouTube-ra.
+  A mondatokat és a tulajdonneveket nagybetűvel kezdi.
 - **Tanul a javításaidból.** Ha egyszer kijavítasz egy félrehallott nevet, legközelebb felismeri.
 - **Emlékszik.** Az előzményekben ékezetek nélkül is kereshetsz, csillaggal jelölhetsz, és fájlba is
   mentheted őket. Csak a szöveg marad meg, csak a gépeden, és a mentés kikapcsolható.
@@ -29,7 +30,7 @@ Lenyomod a gyorsbillentyűt, beszélsz, elengeded, és a szöveg megjelenik ott,
 
 ## Állapot
 
-Korai változat (0.2.0). Windowsra van telepítő, Linuxra egyelőre forrásból kell lefordítani.
+Korai változat (0.3.1). Windowsra van telepítő, Linuxra egyelőre forrásból kell lefordítani.
 
 | Rendszer | Állapot |
 |---|---|
@@ -39,10 +40,10 @@ Korai változat (0.2.0). Windowsra van telepítő, Linuxra egyelőre forrásból
 
 ## Telepítés Windowsra
 
-1. Töltsd le a `Vowelflow_0.2.0_x64-setup.exe` fájlt a
+1. Töltsd le a `Vowelflow_0.3.1_x64-setup.exe` fájlt a
    [legújabb kiadásból](https://github.com/digifandev/vowelflow/releases/latest).
 2. Indítsd el. Rendszergazdai jog nem kell hozzá.
-3. A program első indításakor töltsd le a beszédfelismerőt (365 MB).
+3. A program első indításakor töltsd le a beszédfelismerőt (425 MB).
 
 A telepítő nincs digitálisan aláírva, ezért a Windows figyelmeztetést mutathat. Csak akkor folytasd
 (**További információ → Futtatás mindenképpen**), ha a fájlt a fenti oldalról töltötted le. A
@@ -108,7 +109,9 @@ Nem hibátlan, ezért küldés előtt érdemes átfutni a szöveget. A hibásan 
 |---|---|---|
 | Tiszta géphang, 40 mondat (a szabályok ezen készültek) | 12,0% | 1,7% |
 | 40 új mondat géphanggal, első mérés | 18,6% | 15,6% |
-| Emberi felolvasás, 76 felvétel (FLEURS) | 17,8% | 17,2% |
+| Emberi felolvasás, 67 felvétel (FLEURS) | 13,7% | 13,3% |
+
+A géphangos sorokat még a 0.2-es változat felismerőjével mértük, az utolsót a mostanival; a régivel ez 17,7% volt.
 
 A felismerő 25 európai nyelvet ismer, a kiejtés szerinti javítás magyarul működik.
 
@@ -121,6 +124,8 @@ A kódban a korábbi munkanév, a `hangtoll` szerepel.
 | `crates/hangtoll-core` | a felülettől független mag: hang, felismerés, javítás, formázás |
 | `crates/hangtoll-cli` | parancssori eszköz hibakereséshez és méréshez |
 | `apps/desktop` | asztali program (Tauri 2, React, TypeScript) |
+| `web` | a [weboldal](https://vowelflow.web.app), építési lépés nélkül |
+| `tools` | a szó- és névlista előállítása |
 
 ```
 cargo test -p hangtoll-core
@@ -130,7 +135,7 @@ cargo run -p hangtoll-cli -- file modell felvetel.wav
 ```
 
 A felület böngészőben is fut, példaadatokkal: `npm run dev`, majd `http://localhost:5183`. A
-`?theme=light`, `?empty` és `?setup` paraméter más-más állapotot mutat.
+`?theme=light`, `?empty`, `?setup` és `?outdated` paraméter más-más állapotot mutat.
 
 Windowsos telepítő: `npm run installer` az `apps/desktop` mappában.
 
@@ -150,7 +155,11 @@ A program kódja [MIT](LICENSE) licencű. Más licencű részek:
   [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). A
   [FrequencyWords](https://github.com/hermitdave/FrequencyWords) OpenSubtitles 2018-as listájából
   készült, szűrve és átalakítva.
-- **Beszédfelismerő modell** (külön töltődik le): NVIDIA
-  [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), CC BY 4.0.
-- **Betűtípusok** (`apps/desktop/src/fonts`): Figtree és Gabarito, SIL Open Font License 1.1.
+- **Tulajdonnevek** (`crates/hangtoll-core/data/nevek.txt`): a [Magyar Ispell](http://magyarispell.sf.net) 1.9
+  szótárból készült, © Németh László és Godó Ferenc, [MPL 2.0](https://mozilla.org/MPL/2.0/).
+- **Beszédfelismerő modell** (külön töltődik le): Moondream
+  [Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra), az NVIDIA
+  [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) továbbtanított változata,
+  [ggml formátumban](https://huggingface.co/jjerphan/moondream-parakeet-ggml). CC BY 4.0.
+- **Betűtípusok** (`apps/desktop/src/fonts`, `web/fonts`): Figtree és Gabarito, SIL Open Font License 1.1.
 - **Futtatókönyvtár** (külön töltődik le): [whisper.cpp](https://github.com/ggml-org/whisper.cpp), MIT.

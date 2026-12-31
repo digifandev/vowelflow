@@ -8,9 +8,9 @@ import { createWave } from "./wave";
 
 const MODES: Record<FormatMode, string> = { document: "Levél", chat: "Csevegés", code: "Kód" };
 const MODE_HINTS: Record<FormatMode, string> = {
-  document: "Nagy kezdőbetű, pont a végén.",
-  chat: "Laza, záró pont nélkül.",
-  code: "Úgy hagyja, ahogy hallotta.",
+  document: "Nagybetűs mondatkezdés, pont a végén.",
+  chat: "Nagybetűs mondatkezdés, záró pont nélkül.",
+  code: "Nem javítja a mondatkezdést és a pontot.",
 };
 
 export function DictateView(props: {
@@ -32,6 +32,21 @@ export function DictateView(props: {
   return (
     <div className="page">
       {speech.ready ? <Stage phase={phase} settings={settings} /> : <Setup speech={speech} onInstall={props.install} />}
+      {speech.ready && speech.outdated && (
+        <section className="quick">
+          <div>
+            <h2>Pontosabb felismerő érhető el</h2>
+            <p>Kevesebb félrehallott szó, ugyanúgy a gépeden. A letöltés alatt is diktálhatsz.</p>
+          </div>
+          {speech.installing === null ? (
+            <button type="button" className="primary" onClick={props.install}>
+              Letöltés ({mb(speech.size)} MB)
+            </button>
+          ) : (
+            <Download speech={speech} />
+          )}
+        </section>
+      )}
 
       <section className="quick">
         <div>
@@ -81,9 +96,21 @@ export function DictateView(props: {
   );
 }
 
+const mb = (bytes: number) => Math.round(bytes / 1e6);
+
+function Download({ speech }: { speech: Speech }) {
+  const done = speech.installing ?? 0;
+  return (
+    <div className="download">
+      <progress max={speech.size} value={done} aria-label="Letöltés" />
+      <p>
+        <b>{Math.floor((done / speech.size) * 100)}%</b> {mb(done)} / {mb(speech.size)} MB
+      </p>
+    </div>
+  );
+}
+
 function Setup({ speech, onInstall }: { speech: Speech; onInstall: () => void }) {
-  const mb = (bytes: number) => Math.round(bytes / 1e6);
-  const percent = Math.floor(((speech.installing ?? 0) / speech.size) * 100);
   return (
     <section className="stage setup">
       <h1>Egy letöltés, és kezdheted</h1>
@@ -96,12 +123,7 @@ function Setup({ speech, onInstall }: { speech: Speech; onInstall: () => void })
           <Icon name="download" /> Letöltés ({mb(speech.size)} MB)
         </button>
       ) : (
-        <div className="download">
-          <progress max={speech.size} value={speech.installing} aria-label="Letöltés" />
-          <p>
-            <b>{percent}%</b> {mb(speech.installing)} / {mb(speech.size)} MB
-          </p>
-        </div>
+        <Download speech={speech} />
       )}
     </section>
   );

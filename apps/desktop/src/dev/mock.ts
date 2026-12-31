@@ -108,8 +108,9 @@ mockIPC(
           stats,
           startupError: query.get("error"),
           speechReady: !query.has("setup"),
+          speechOutdated: query.has("outdated"),
           installing: null,
-          downloadSize: 365_000_000,
+          downloadSize: 424_780_300,
           autostart: false,
           version: "0.2.0",
         };
@@ -141,7 +142,7 @@ mockIPC(
       case "export_history":
         return `C:\\Users\\Minta\\Downloads\\vowelflow-elozmenyek.${a.format}`;
       case "install_speech":
-        for (let done = 0; done <= 365_000_000; done += 7_300_000) {
+        for (let done = 0; done <= 424_780_300; done += 8_495_606) {
           await emit("install", done);
           await new Promise((r) => setTimeout(r, 80));
         }

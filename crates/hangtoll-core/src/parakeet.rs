@@ -7,7 +7,7 @@ use crate::stt::{SttEngine, SttOptions, Word};
 use crate::{Error, Result};
 use libloading::Library;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
 
 /// A `parakeet_full_params` tükre a rögzített (b5907) kiadásból.
@@ -122,6 +122,8 @@ impl Api {
 pub struct Parakeet {
     store: ModelStore,
     context: Option<NonNull<c_void>>,
+    /// Melyik fájlból töltöttük be.
+    loaded: PathBuf,
     api: Option<Api>,
 }
 
@@ -130,7 +132,7 @@ unsafe impl Send for Parakeet {}
 
 impl Parakeet {
     pub fn new(store: ModelStore) -> Self {
-        Self { store, context: None, api: None }
+        Self { store, context: None, loaded: PathBuf::new(), api: None }
     }
 
     fn ready(&mut self) -> Result<(&Api, *mut c_void)> {
@@ -141,8 +143,16 @@ impl Parakeet {
             self.api = Some(Api::load(&self.store.engine())?);
         }
         let api = self.api.as_ref().unwrap();
+        let model = self.store.model();
+        if self.context.is_some() && self.loaded != model {
+            if let Some(context) = self.context.take() {
+                // SAFETY: a `take` miatt pontosan egyszer szabadítjuk fel.
+                unsafe { (api.free)(context.as_ptr()) }
+            }
+        }
         if self.context.is_none() {
-            let path = c_path(&self.store.model())?;
+            let path = c_path(&model)?;
+            self.loaded = model;
             let params = ContextParams { use_gpu: false, gpu_device: 0 };
             // SAFETY: érvényes, nullával zárt útvonal és a fejléccel egyező struktúra.
             let context = unsafe { (api.init)(path.as_ptr(), params) };

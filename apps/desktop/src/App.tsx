@@ -34,7 +34,7 @@ const VIEWS = {
 export type View = keyof typeof VIEWS;
 const ORDER = Object.keys(VIEWS) as View[];
 
-export type Speech = { ready: boolean; installing: number | null; size: number };
+export type Speech = { ready: boolean; outdated: boolean; installing: number | null; size: number };
 
 /** Amit egy szöveggel tenni lehet; a Diktálás és az Előzmények oldal közösen használja. */
 export interface EntryActions {
@@ -48,7 +48,7 @@ export interface EntryActions {
 export function App() {
   const [view, setView] = useState<View>("dictate");
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [speech, setSpeech] = useState<Speech>({ ready: true, installing: null, size: 1 });
+  const [speech, setSpeech] = useState<Speech>({ ready: true, outdated: false, installing: null, size: 1 });
   const [history, setHistory] = useState<Entry[]>([]);
   const [stats, setStats] = useState<Hour[]>([]);
   const [about, setAbout] = useState({ autostart: false, version: "" });
@@ -67,7 +67,7 @@ export function App() {
       setStats(s.stats);
       setAbout({ autostart: s.autostart, version: s.version });
       setError(s.startupError);
-      setSpeech({ ready: s.speechReady, installing: s.installing, size: s.downloadSize });
+      setSpeech({ ready: s.speechReady, outdated: s.speechOutdated, installing: s.installing, size: s.downloadSize });
     }, (e) => setError(String(e)));
     const stops = [
       onDictation((e) => {
@@ -83,7 +83,7 @@ export function App() {
       }),
       onNotice(setError),
       onInstall((done) =>
-        setSpeech((s) => (done >= s.size ? { ...s, ready: true, installing: null } : { ...s, installing: done })),
+        setSpeech((s) => (done >= s.size ? { ...s, ready: true, outdated: false, installing: null } : { ...s, installing: done })),
       ),
     ];
     return () => stops.forEach((s) => void s.then((stop) => stop()));

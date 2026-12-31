@@ -9,7 +9,8 @@ use crate::settings::DictionaryEntry;
 use crate::stt::Word;
 
 const PRONUNCIATIONS: &str = include_str!("../data/kiejtes.txt");
-/// Ábécérendben, soronként egy szó és utána a gyakorisága 0 és 9 között.
+/// Ábécérendben, soronként egy szó és utána a gyakorisága 0 és 9 között. Ha a szó csak
+/// tulajdonnévként helyes, a szám helyett betű áll: a = 0, j = 9.
 const WORDS: &str = include_str!("../data/szavak.txt");
 
 /// Ennél gyakoribb szót nem tekintünk félrehallásnak.
@@ -91,7 +92,7 @@ impl Index {
                 continue;
             }
             let (candidate, count) = line.split_at(line.len() - 1);
-            let count: u8 = count.parse().unwrap_or(0);
+            let count = grade(count.as_bytes()[0]);
             // Magabiztosan hallott vagy szabályos szót csak jóval gyakoribb hangzótársra: „látad” → „láttad”.
             if (known || word.confidence >= SURE) && count <= COMMON {
                 continue;
@@ -105,13 +106,43 @@ impl Index {
     }
 }
 
+/// Nagybetűk sorára végződő név: PDF, ChatGPT.
+fn acronym(name: &str) -> bool {
+    name.chars().rev().take_while(|c| c.is_uppercase()).count() > 1
+}
+
+/// A szótárban nem szereplő mozaikszó és csupa nagybetűs név: „NAVhoz” → „NAV-hoz”.
+fn acronym_suffix(text: &str) -> Option<String> {
+    let at = text.find(|c: char| !c.is_uppercase())?;
+    let (name, suffix) = text.split_at(at);
+    (acronym(name) && suffix.chars().all(char::is_lowercase) && is_suffix(suffix)).then(|| format!("{name}-{suffix}"))
+}
+
+/// Az idegen szó utáni rag gyakori elhallásai.
+fn clean_suffix(suffix: &str, hyphen: bool) -> &str {
+    const CASES: [&str; 22] = [
+        "ban", "ben", "ba", "be", "ból", "ből", "ra", "re", "ról", "ről", "tól", "től", "hoz", "hez", "höz", "nál",
+        "nél", "nak", "nek", "val", "vel", "ként",
+    ];
+    match suffix {
+        "osz" => "os",
+        "esz" => "es",
+        "ösz" => "ös",
+        // „Chrome-eban”: a néma „e” a raghoz került.
+        _ => match suffix.strip_prefix('e') {
+            Some(rest) if hyphen && CASES.contains(&rest) => rest,
+            _ => suffix,
+        },
+    }
+}
+
 impl Entry {
     fn new(written: &str, form: &str, context: Vec<String>) -> Self {
         let spoken: Vec<u8> = sounds(form).iter().map(|s| s.sound).collect();
         Self {
             written: written.trim_start_matches('!').trim_end_matches('-').to_owned(),
             // Mozaikszóhoz is kötőjel kell: PDF-et.
-            hyphen: written.ends_with('-') || written.chars().count() > 1 && written.chars().all(|c| c.is_uppercase()),
+            hyphen: written.ends_with('-') || acronym(written),
             forced: written.starts_with('!'),
             literal: (spoken.len() < 4).then(|| form.to_owned()),
             spoken,
@@ -139,8 +170,33 @@ impl Default for Corrector {
     }
 }
 
+fn grade(mark: u8) -> u8 {
+    if mark.is_ascii_digit() { mark - b'0' } else { mark - b'a' }
+}
+
 /// A szó gyakorisága a magyar szólistában.
 fn frequency(word: &str) -> Option<u8> {
+    mark(word).map(grade)
+}
+
+pub(crate) enum Known {
+    /// Kisbetűvel is helyes szó.
+    Word,
+    /// Csak tulajdonnévként helyes.
+    Name,
+    No,
+}
+
+pub(crate) fn known(lower: &str) -> Known {
+    match mark(lower) {
+        Some(m) if m.is_ascii_digit() => Known::Word,
+        Some(_) => Known::Name,
+        None => Known::No,
+    }
+}
+
+/// A szó jele a szólistában.
+fn mark(word: &str) -> Option<u8> {
     let bytes = WORDS.as_bytes();
     let (mut low, mut high) = (0, bytes.len());
     while low < high {
@@ -148,7 +204,7 @@ fn frequency(word: &str) -> Option<u8> {
         let start = bytes[..middle].iter().rposition(|b| *b == b'\n').map_or(0, |p| p + 1);
         let end = start + bytes[start..].iter().position(|b| *b == b'\n')?;
         match bytes[start..end - 1].cmp(word.as_bytes()) {
-            std::cmp::Ordering::Equal => return Some(bytes[end - 1] - b'0'),
+            std::cmp::Ordering::Equal => return Some(bytes[end - 1]),
             std::cmp::Ordering::Less => low = end + 1,
             std::cmp::Ordering::Greater => high = start,
         }
@@ -197,7 +253,7 @@ fn is_edge(c: char) -> bool {
 }
 
 /// A szó a körülötte lévő írásjelek nélkül.
-fn core(text: &str) -> &str {
+pub(crate) fn core(text: &str) -> &str {
     text.trim_matches(is_edge)
 }
 
@@ -239,13 +295,16 @@ impl Corrector {
         while i < words.len() {
             let sentence_start = i == 0 || words[i - 1].text.ends_with(['.', '!', '?']);
             // „A Chat GPT”: ha a következő szótól pontosabban illik, a névelő nem része.
-            let found = self.lookup(words, &lower, i).filter(|m| {
+            let phrase = self.phrase(words, &lower, i);
+            let found = if phrase.is_some() { None } else { self.lookup(words, &lower, i) };
+            let found = found.filter(|m| {
                 m.cost < 0.01
                     || (i + 1..i + m.count).all(|k| self.lookup(words, &lower, k).is_none_or(|n| n.cost >= m.cost))
             });
-            let (count, text) = match found {
-                Some(m) => (m.count, Some(m.text)),
-                None => (1, imperative(&lower, i, sentence_start).or_else(|| self.hyphenate(core(&words[i].text), &lower[i])).or_else(|| self.respell(&words[i], &lower[i]))),
+            let (count, text) = match (phrase, found) {
+                (Some((count, text)), _) => (count, Some(text)),
+                (_, Some(m)) => (m.count, Some(m.text)),
+                _ => (1, imperative(&lower, i, sentence_start).or_else(|| self.hyphenate(core(&words[i].text), &lower[i])).or_else(|| self.respell(&words[i], &lower[i]))),
             };
             let (first, last) = (&words[i].text, &words[i + count - 1].text);
             match text {
@@ -261,7 +320,7 @@ impl Corrector {
             }
             i += count;
         }
-        out.join(" ")
+        crate::names::capitalize_names(&out.join(" "))
     }
 
     fn spelled(&self, lower: &str) -> bool {
@@ -277,24 +336,50 @@ impl Corrector {
 
     /// Jól felismert idegen szó, rosszul kapcsolt raggal: „YouTubera”, „Minecraft-ot”.
     fn hyphenate(&self, text: &str, lower: &str) -> Option<String> {
-        self.entries.iter().find_map(|e| {
-            let rest = lower.strip_prefix(&e.written.to_lowercase())?;
-            let suffix = rest.trim_start_matches('-');
+        let own = self.own.iter().filter(|e| e.written.starts_with(char::is_uppercase));
+        let known = own.chain(&self.entries).find_map(|e| {
+            let written = e.written.to_lowercase();
+            let long = (!e.hyphen).then(|| lengthened(&written)).flatten();
+            let rest = lower.strip_prefix(&written).or_else(|| lower.strip_prefix(long.as_ref()?))?;
+            let suffix = clean_suffix(rest.trim_start_matches('-'), e.hyphen);
+            // „Fortniteal” → „Fortnite-tal”: a rag eleje a néma „e” előtti mássalhangzóhoz hasonul.
+            let consonant = e.written.trim_end_matches('e').chars().next_back().filter(|c| c.is_lowercase());
+            // „Excel-lel”: a hasonult betű már ott van.
+            let suffix = consonant
+                .and_then(|c| suffix.strip_prefix(c))
+                .filter(|r| matches!(*r, "al" | "el"))
+                .unwrap_or(suffix);
             let name = e.written.starts_with(char::is_uppercase) && e.context.is_empty() && !e.forced;
             let common = frequency(lower).is_some_and(|f| f >= COMMON);
             if !is_suffix(suffix) || common && !(name && suffix.is_empty()) {
                 return None;
             }
-            // „Fortniteal” → „Fortnite-tal”: a rag eleje a néma „e” előtti mássalhangzóhoz hasonul.
-            let consonant = e.written.trim_end_matches('e').chars().next_back().filter(|c| c.is_lowercase());
             let double = consonant.filter(|c| !"aáeéiíoóöőuúüű".contains(*c) && matches!(suffix, "al" | "el"));
-            let right = format!(
-                "{}{}{}{suffix}",
-                e.written,
-                if e.hyphen && !suffix.is_empty() { "-" } else { "" },
-                double.map(String::from).unwrap_or_default()
-            );
-            (right != text).then_some(right)
+            // „Tescoban” → „Tescóban”; a rövid „e” lehet néma is, azt csak megtartjuk nyúltan.
+            let stretch = !matches!(suffix, "" | "i" | "ként") && (!written.ends_with('e') || !lower.starts_with(&written));
+            let stem = if stretch && !e.hyphen { lengthened(&e.written) } else { None };
+            // Hosszú mássalhangzóra végződő névnél is kötőjel kell: „WhatsApp-pal”.
+            let suffix = double.map(String::from).unwrap_or_default() + suffix;
+            let hyphen = !suffix.is_empty() && (e.hyphen || tripled(&e.written, &suffix));
+            let right = format!("{}{}{suffix}", stem.as_ref().unwrap_or(&e.written), if hyphen { "-" } else { "" });
+            Some(right)
+        });
+        known.or_else(|| acronym_suffix(text)).filter(|right| right != text)
+    }
+
+    /// Több szóból álló, jól felismert név: „Google drivera” → „Google Drive-ra”.
+    fn phrase(&self, words: &[Word], lower: &[String], i: usize) -> Option<(usize, String)> {
+        self.own.iter().chain(&self.entries).filter(|e| e.context.is_empty() && !e.forced).find_map(|e| {
+            let count = e.written.split(' ').count();
+            if count < 2 || i + count > words.len() || words[i..i + count - 1].iter().any(|w| w.text.ends_with(is_edge)) {
+                return None;
+            }
+            let text = lower[i..i + count].join(" ");
+            if !text.starts_with(&e.written.to_lowercase()) {
+                return None;
+            }
+            let original = words[i..i + count].iter().map(|w| core(&w.text)).collect::<Vec<_>>().join(" ");
+            self.hyphenate(&original, &text).map(|right| (count, right))
         })
     }
 
@@ -346,6 +431,24 @@ impl Corrector {
     }
 }
 
+/// A tővégi a, e, o a rag előtt megnyúlik.
+fn lengthened(name: &str) -> Option<String> {
+    let last = match name.chars().last()? {
+        'a' => 'á',
+        'e' => 'é',
+        'o' => 'ó',
+        _ => return None,
+    };
+    Some(format!("{}{last}", &name[..name.len() - 1]))
+}
+
+/// Tulajdonnév, amelynek kettőzött végéhez még egy ugyanolyan betű járulna.
+fn tripled(name: &str, suffix: &str) -> bool {
+    let mut end = name.chars().rev();
+    let last = end.next();
+    name.starts_with(char::is_uppercase) && last == end.next() && last == suffix.chars().next()
+}
+
 fn is_entry(corrector: &Corrector, text: &str) -> bool {
     corrector.entries.iter().any(|e| text.starts_with(&e.written))
 }
@@ -378,6 +481,7 @@ impl Entry {
             }
             let rest = sounds.get(end).map_or(letters.len(), |s| s.start);
             let suffix: String = letters[rest..].iter().filter(|c| c.is_alphabetic()).collect();
+            let suffix = clean_suffix(&suffix, self.hyphen).to_owned();
             // „blutúzhangszóró”: két szó egybeolvadva.
             let merged = end >= 5 && suffix.chars().count() > 4 && frequency(&suffix).is_some_and(|f| f >= 1);
             if rest <= prior || !merged && !is_suffix(&suffix) {
@@ -402,11 +506,11 @@ impl Entry {
                     text.push(long);
                 }
             }
-            if !self.hyphen && !suffix.is_empty() && letters[last.start] == 'ó' && text.ends_with('o') {
-                text.pop();
-                text.push('ó');
+            if !self.hyphen && !matches!(suffix.as_str(), "" | "i" | "ként") && text.ends_with(['a', 'o']) {
+                text = lengthened(&text).unwrap_or(text);
             }
-            if self.hyphen && !suffix.is_empty() {
+            let double = assimilated && !self.hyphen && self.written.chars().last().is_some_and(|c| tripled(&self.written, &c.to_string()));
+            if self.hyphen && !suffix.is_empty() || double {
                 text.push('-');
             }
             if assimilated {
@@ -525,6 +629,41 @@ mod tests {
         ] {
             assert_eq!(fix(heard, 0.9), written);
         }
+    }
+
+    #[test]
+    fn suffixes_follow_the_written_form() {
+        let mut wrong = Vec::new();
+        for (heard, written) in [
+            ("a ChatGPThez, a ChatGPTvel", "a ChatGPT-hez, a ChatGPT-vel"),
+            ("a Bluetooth-osz eszköz", "a Bluetoothos eszköz"),
+            ("a WhatsApp-on, a Whatsappra", "a WhatsAppon, a WhatsAppra"),
+            ("a WhatsAppal, a WhatsApppal", "a WhatsApp-pal, a WhatsApp-pal"),
+            ("Töltsd fel a Google Drivera.", "Töltsd fel a Google Drive-ra."),
+            ("a google drive-ban, a Google Maps-en", "a Google Drive-ban, a Google Mapsen"),
+            ("Nézd meg a Chromeban.", "Nézd meg a Chrome-ban."),
+            ("a Canvá-val és a Tesco-ban", "a Canvával és a Tescóban"),
+            ("a Teslaval, a Teslát, a Tesla", "a Teslával, a Teslát, a Tesla"),
+            ("Nokiaként és nokiás", "Nokiaként és Nokiás"),
+            ("a NAVhoz, az OTPben, a MÁVnál", "a NAV-hoz, az OTP-ben, a MÁV-nál"),
+            ("a KFC-ben, az USA és a BKV", "a KFC-ben, az USA és a BKV"),
+            ("a Starbucks-ban, az Excel-lel", "a Starbucksban, az Excellel"),
+            ("a Dropbox-ból és a foodpandától", "a Dropboxból és a Foodpandától"),
+            ("eladom a jó fogáson", "eladom a Jófogáson"),
+        ] {
+            let got = fix(heard, 0.95);
+            if got != written {
+                wrong.push((got, written));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+        for text in ["Ez jó fogás volt.", "A DJ és a PhD kész.", "McDonald és MacBook", "ÉN mondtam."] {
+            assert_eq!(fix(text, 0.95), text);
+        }
+        let mut own = Corrector::default();
+        own.set_dictionary(&[DictionaryEntry { from: "zentiva".into(), to: "Zentiva".into() }]);
+        let words = ["a", "zentiva-nál", "és", "a", "Zentivaval"].map(|w| Word { text: w.into(), confidence: 0.9 });
+        assert_eq!(own.correct(&words), "a Zentivánál és a Zentivával");
     }
 
     #[test]

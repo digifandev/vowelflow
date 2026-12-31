@@ -7,6 +7,7 @@ pub mod format;
 pub mod history;
 #[cfg(feature = "parakeet")]
 pub mod model;
+mod names;
 #[cfg(feature = "parakeet")]
 pub mod parakeet;
 mod phonetic;

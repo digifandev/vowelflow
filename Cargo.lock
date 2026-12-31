@@ -1533,7 +1533,7 @@ dependencies = [
 
 [[package]]
 name = "hangtoll-cli"
-version = "0.2.0"
+version = "0.3.1"
 dependencies = [
  "hangtoll-core",
  "hound",
@@ -1541,7 +1541,7 @@ dependencies = [
 
 [[package]]
 name = "hangtoll-core"
-version = "0.2.0"
+version = "0.3.1"
 dependencies = [
  "cpal",
  "libloading",
@@ -1555,7 +1555,7 @@ dependencies = [
 
 [[package]]
 name = "hangtoll-desktop"
-version = "0.2.0"
+version = "0.3.1"
 dependencies = [
  "arboard",
  "enigo",

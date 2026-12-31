@@ -13,6 +13,7 @@ hangtoll/
 │  │     ├─ resample.rs     folyamatos újramintavételezés 16 kHz-re
 │  │     ├─ stt.rs          SttEngine trait + MockStt (tesztekhez)
 │  │     ├─ correct.rs      kiejtés szerint leírt szavak javítása, tanulás a javításokból
+│  │     ├─ names.rs        tulajdonnevek nagybetűvel, ragozva
 │  │     ├─ phonetic.rs     magyar kiejtés, hangsorok távolsága
 │  │     ├─ parakeet.rs     valódi felismerő, futásidőben betöltött könyvtárral
 │  │     ├─ model.rs        motor és modell letöltése, SHA-256 ellenőrzéssel
@@ -85,9 +86,20 @@ Minden diktálás eredménye tartalmazza a mért időket (`sttMs`, `formatMs`, `
 
 | Parakeet TDT v3 | Fájl | Szóhiba | |
 |---|---|---|---|
-| q4_0 | 356 MB | 19,6% (10 klip) | **ezt használjuk** |
+| q4_0 | 356 MB | 19,6% (10 klip) | a 0.2-es változatig ezt használtuk |
 | q4_k | 416 MB | 19,1% (ugyanaz a 10 klip) | nem érdemben jobb |
 | q8_0 | 669 MB | 18,0% (12 klip; a q4_k ugyanitt 19,2%) | sokkal lassabb |
+
+**A 0.3-as változattól a Parakeet Ultrát használjuk** (q4_k, 416 MB): a Moondream az NVIDIA modelljét tanította
+tovább, a felépítés azonos. Mérés 67 FLEURS-felvételen (1223 szó), a saját szójavításunkkal együtt:
+
+| Modell | Szóhiba | Hibátlan mondat | Átírás, medián (N100) |
+|---|---|---|---|
+| Parakeet v3, q4_0 | 17,7% | 12 | 4,2 mp |
+| **Parakeet Ultra, q4_k** | **13,3%** | **20** | 4,1 mp |
+| Whisper large-v3 (csak összevetésül, felhőben) | 12,3% | 19 | – |
+
+A javulás párosított bootstrappal 2,6–6,4 százalékpont (95%). A q8_0 változat 4 GB memórián használhatatlanul lassú.
 
 20 másodperc felett a felvételt szünetnél darabolva, már beszéd közben írjuk át. Ugyanazon a tíz
 klipen: külön-külön 20,1%, összefűzve 20 mp-es darabokkal 25,8%, 10 mp-esekkel vagy egyben 28,9%.
@@ -97,7 +109,7 @@ hibának számít.
 
 ## 4. Döntések
 
-- **STT: Parakeet TDT v3 a whisper.cpp könyvtárával.** A hivatalos, előre fordított könyvtárat
+- **STT: Parakeet a whisper.cpp könyvtárával.** A hivatalos, előre fordított könyvtárat
   futásidőben töltjük be, ezért a fordításhoz nem kell CMake vagy LLVM. A verzió és az
   ellenőrzőösszeg rögzített, mert a `parakeet.rs` struktúrái az adott kiadáshoz igazodnak.
 - **Beállítás: JSON, előzmény: soronként egy JSON.** Legfeljebb 5000 rövid szövegnél a felület a
@@ -147,3 +159,14 @@ Szóhiba javítás előtt és után:
 
 A maradék hiba túlnyomórészt akusztikus: ott a felismerő mást hallott, nem csak másként írta.
 Újramérés: `hangtoll-cli words` kimenete a `hangtoll-cli correct` bemenete.
+
+## Nagybetűk
+
+A Levél és a Csevegés stílus minden mondatot nagybetűvel kezd; a rövidítések („pl.”) és a sorszámok pontja
+nem zár mondatot. A Kód stílus ehhez nem nyúl. A tulajdonneveket a `names.rs` minden stílusban javítja. Név az a
+szó, amely a helyesírási szótár szerint kisbetűvel helytelen: „budapesten” igen, „budapesti” nem. A köznévként is
+létező vezetéknév („nagy”, „szabó”) csak keresztnév előtt név. A listákat a `tools/nevek.mjs` készíti.
+
+Mérés 67 emberi felolvasáson (FLEURS, 1223 szó): a felismerő saját szövegében 14 kis- vagy nagybetűhiba volt, és
+ennyi is maradt. Ha a bemenet csupa kisbetű, a hibák száma 113-ról 98-ra csökken (a mondatkezdések nélkül mérve).
+Jól hallott köznév egyszer sem lett nagybetűs. A szóhiba nem változott (17,7%).

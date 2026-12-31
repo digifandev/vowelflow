@@ -54,6 +54,7 @@ struct Snapshot {
     version: String,
     startup_error: Option<String>,
     speech_ready: bool,
+    speech_outdated: bool,
     installing: Option<u64>,
     download_size: u64,
 }
@@ -68,6 +69,7 @@ fn snapshot(app: AppHandle, state: State<AppState>) -> Snapshot {
         version: app.package_info().version.to_string(),
         startup_error: state.startup_error.lock().unwrap().clone(),
         speech_ready: state.store.installed(),
+        speech_outdated: state.store.outdated(),
         installing: *state.installing.lock().unwrap(),
         download_size: DOWNLOAD_SIZE,
     }

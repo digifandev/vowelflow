@@ -17,11 +17,12 @@ struct Asset {
     size: u64,
 }
 
-/// NVIDIA Parakeet TDT 0.6B v3 (CC-BY-4.0), 25 európai nyelv, köztük a magyar.
+/// Moondream Parakeet Ultra, az NVIDIA Parakeet TDT 0.6B v3 továbbtanított változata (CC-BY-4.0),
+/// 25 európai nyelv, köztük a magyar. A cím egy adott változatra mutat, nem a mindenkori legújabbra.
 const MODEL: Asset = Asset {
-    url: "https://huggingface.co/ggml-org/parakeet-GGUF/resolve/main/ggml-parakeet-tdt-0.6b-v3-q4_0.bin",
-    sha256: "aa7fe2f5fb47d863ca23e8b1d490632d63a2599f515268b6d6bd656158dad45e",
-    size: 355615679,
+    url: "https://huggingface.co/jjerphan/moondream-parakeet-ggml/resolve/2879637c6cd4bea470b9424f76ab4eaa3ec5c0f9/ggml-parakeet-ultra-q4_k.bin",
+    sha256: "c463493169bd63c4de3787357f1c41f1cd51f83fb0b05a56bf64990fcc82f2f6",
+    size: 415611879,
 };
 
 /// whisper.cpp (MIT). A verzió rögzített: a `parakeet.rs` struktúrái ehhez igazodnak.
@@ -56,8 +57,24 @@ impl ModelStore {
         Self { dir: dir.into() }
     }
 
-    pub fn model(&self) -> PathBuf {
+    fn current(&self) -> PathBuf {
+        self.dir.join("parakeet-ultra-q4_k.bin")
+    }
+
+    /// A 0.2-es változatig használt, pontatlanabb modell. Az új letöltéséig ezzel is lehet diktálni.
+    fn previous(&self) -> PathBuf {
         self.dir.join("parakeet-v3-q4_0.bin")
+    }
+
+    /// A használható modell: a mostani, vagy amíg az nincs meg, a korábbi.
+    pub fn model(&self) -> PathBuf {
+        let current = self.current();
+        if current.is_file() || !self.previous().is_file() { current } else { self.previous() }
+    }
+
+    /// Lehet diktálni, de van pontosabb modell.
+    pub fn outdated(&self) -> bool {
+        self.installed() && !self.current().is_file()
     }
 
     pub fn engine(&self) -> PathBuf {
@@ -79,11 +96,14 @@ impl ModelStore {
             let _ = std::fs::remove_file(&archive);
             unpacked?;
         }
-        if !self.model().is_file() {
-            let part = self.dir.join("model.download");
+        if !self.current().is_file() {
+            // Más néven, mint a korábbi modellnél: annak félbemaradt letöltését ne folytassuk.
+            let _ = std::fs::remove_file(self.dir.join("model.download"));
+            let part = self.dir.join("ultra.download");
             download(&MODEL, &part, &|done| progress(ENGINE.size + done), cancel)?;
-            std::fs::rename(&part, self.model()).map_err(io)?;
+            std::fs::rename(&part, self.current()).map_err(io)?;
         }
+        let _ = std::fs::remove_file(self.previous());
         progress(DOWNLOAD_SIZE);
         Ok(())
     }
@@ -189,6 +209,25 @@ fn unpack(archive: &Path, engine: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn previous_model_works_until_the_new_one_arrives() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ModelStore::new(dir.path());
+        std::fs::create_dir(store.engine()).unwrap();
+        for library in LIBRARIES {
+            std::fs::write(store.engine().join(library), b"").unwrap();
+        }
+        assert!(!store.installed() && !store.outdated());
+        std::fs::write(store.previous(), b"").unwrap();
+        assert!(store.installed() && store.outdated());
+        assert_eq!(store.model(), store.previous());
+        std::fs::write(store.current(), b"").unwrap();
+        assert!(store.installed() && !store.outdated());
+        assert_eq!(store.model(), store.current());
+        store.install(&|_| {}, &AtomicBool::new(false)).unwrap();
+        assert!(!store.previous().exists() && store.installed());
+    }
 
     #[test]
     fn corrupt_download_is_rejected_and_removed() {
