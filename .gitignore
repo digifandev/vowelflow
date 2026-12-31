@@ -4,3 +4,4 @@ dist
 apps/desktop/src-tauri/gen
 apps/desktop/src-tauri/release
 *.wav
+web/.firebase
